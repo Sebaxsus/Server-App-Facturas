@@ -13,7 +13,9 @@ export const validateDoc = async (req: DocRequest, res: Response, next: NextFunc
     // const houseId = (await User.findById(userId).select('houseId'))?.houseId
     // (2026-12-06) Una sola query al usuario (antes se hacian dos: esta y otra mas abajo
     // solo para verificar que existiera). Si el usuario no existe, user queda null.
-    const user = userId ? await User.findById(userId).select('houseId') : null
+    // const user = userId ? await User.findById(userId).select('houseId') : null
+    // (2026-12-06) Fase 4: tambien se trae tokenVersion para rechazar tokens revocados
+    const user = userId ? await User.findById(userId).select('houseId tokenVersion') : null
     const houseId = user?.houseId
 
     logger.debug('validateDoc', `UserId ValidMid: ${userId} | HouseId: ${houseId}`)
@@ -34,6 +36,12 @@ export const validateDoc = async (req: DocRequest, res: Response, next: NextFunc
     if (!user) {
         return res.status(404).json({
             message: "Su informacion de usuario no se encuentra en la Base de Datos!."
+        })
+    }
+    // (2026-12-06) Fase 4: el token se emitio antes de un cambio de password o de un logout
+    if ((req.user?.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+        return res.status(498).json({
+            message: "La sesion fue cerrada (cambio de password o logout). Inicie sesion de nuevo."
         })
     }
      // Verifico que desde el Middleware authToken halla encontrado una houseId dentro de user
@@ -72,7 +80,8 @@ export const validateDoc = async (req: DocRequest, res: Response, next: NextFunc
     // Inyecto los campos userData y houseData
     req.user = {
         userId,
-        houseId
+        houseId,
+        tokenVersion: user.tokenVersion ?? 0
     }
     // A el objecto Request (req)
     // Aumenta complejidad Inutil Actualmente 😓 Perdi el tiempo :'(

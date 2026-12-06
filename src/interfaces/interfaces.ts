@@ -33,6 +33,8 @@ export interface TipoFactura {
     bimestral: boolean,
     // (2026-12-06) Fecha ISO de la ultima modificacion en el cliente (null en facturas viejas)
     timestamp: string | null,
+    // (2026-12-06) Numero de referencia / cuenta contrato ("" si el cliente no lo conoce)
+    REFERENCIA?: string,
     lastSyncedTimestamp: String | Date | null, // Cadena de caracterser con Formato Date ISO
 }
 

@@ -115,6 +115,10 @@ export const facturasValidator: BodyValidator = (body) => {
         }
         // (2026-12-06) Sin timestamp no se puede decidir si la factura entrante es mas reciente
         if (!isValidDate(item.timestamp)) errors.push(`${path}.timestamp: es obligatorio y debe ser una fecha valida (ISO)`)
+        // (2026-12-06) Fase 4: REFERENCIA (cuenta contrato) es opcional, pero si viene es texto
+        if (item.REFERENCIA !== undefined && typeof item.REFERENCIA !== 'string') {
+            errors.push(`${path}.REFERENCIA: debe ser texto (puede ir vacio)`)
+        }
     })
     checkLastSynced(body, errors)
     return errors

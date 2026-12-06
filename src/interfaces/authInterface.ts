@@ -9,7 +9,9 @@ import type { Schema } from "mongoose"
 // Para acceder a los datos usando req.user.(Propiedad)
 export interface AuthRequest extends Request {
     user?: { 
-        userId: string
+        userId: string,
+        // (2026-12-06) Version de sesion que traia el token (0 en tokens emitidos antes de que existiera)
+        tokenVersion?: number
     }
     // userData?: {
     //     userId: string,
@@ -34,7 +36,8 @@ export interface AuthRequest extends Request {
 export interface DocRequest extends AuthRequest {
     user?: {
         userId: string,
-        houseId: Schema.Types.ObjectId
+        houseId: Schema.Types.ObjectId,
+        tokenVersion?: number
     }
 }
 

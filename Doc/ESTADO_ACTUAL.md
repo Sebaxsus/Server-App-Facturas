@@ -68,6 +68,17 @@
 > `lastSyncedTimestamp` del body (la fecha global del cliente) falta o es anterior a la de la casa,
 > responde `409 { code: "CLIENTE_DESACTUALIZADO" }`, que el cliente usa como hook para descargar y
 > reintentar. Con esto la fase 3.5 queda completa del lado del servidor.
+>
+> **Actualizado 2026-12-06 (9)**: fase 4.
+> - `TipoFactura.REFERENCIA` (cuenta contrato, `String` opcional, default `""`). Antes
+>   Mongoose descartaba en silencio la que mandaba el cliente.
+> - Nuevas rutas `GET /auth/me`, `PATCH /auth/me` (cambiar username, password y/o dirección,
+>   pidiendo la password actual) y `POST /auth/logout` (cierra la sesión en todos los dispositivos).
+> - Revocación de tokens con `User.tokenVersion` (campo `tv` en los tokens): logout o cambio de
+>   password invalidan los tokens anteriores (`401` en `/auth/refresh`, `498` en `/sync` y `/cdn`).
+>   `/auth/refresh` ahora también verifica que el usuario siga existiendo.
+> - Límite de intentos por IP en `/auth/login`, `/auth/register`, `/auth/refresh` y
+>   `PATCH /auth/me` (`src/middleware/rateLimit.ts`, en memoria, `429 DEMASIADOS_INTENTOS`).
 
 ## 1. Arquitectura
 
@@ -99,6 +110,7 @@ src/
 │   ├── authMiddleware.ts    # authToken: valida JWT
 │   ├── bodyValidation.ts    # validateBody / validateQuery: valida body y query de /sync (400 { message, errors })
 │   ├── upToDate.ts          # requireUpToDate: 409 CLIENTE_DESACTUALIZADO si el cliente no descargó los últimos cambios
+│   ├── rateLimit.ts         # rateLimit: límite de intentos por IP en /auth (429 DEMASIADOS_INTENTOS)
 │   ├── cors.ts              # corsMiddleware: orígenes permitidos
 │   └── documentValidation.ts # validateDoc: resuelve houseId, valida existencia en BD
 ├── routes/
@@ -127,9 +139,12 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 
 | Ruta | Método | Middleware | Estado |
 | --- | --- | --- | --- |
-| `/auth/register` | POST | ninguno | Funcional, con bugs menores (ver sección 5) |
-| `/auth/login` | POST | ninguno | Funcional |
-| `/auth/refresh` | POST | ninguno | Funcional — **nuevo 2026-09-17** |
+| `/auth/register` | POST | `rateLimit` (desde 2026-12-06) | Funcional, con bugs menores (ver sección 5) |
+| `/auth/login` | POST | `rateLimit` (desde 2026-12-06) | Funcional |
+| `/auth/refresh` | POST | `rateLimit` (desde 2026-12-06) | Funcional — **nuevo 2026-09-17**; desde 2026-12-06 rechaza tokens revocados |
+| `/auth/me` | GET | `authToken` | Funcional — **nuevo 2026-12-06** |
+| `/auth/me` | PATCH | `rateLimit`, `authToken` | Funcional — **nuevo 2026-12-06**, cambia username/password/dirección |
+| `/auth/logout` | POST | `authToken` | Funcional — **nuevo 2026-12-06**, revoca todas las sesiones del usuario |
 | `/sync/last-sync` | GET | `authToken`, `validateDoc` | Funcional |
 | `/sync/Ahorros`, `/sync/Facturas`, `/sync/Recibos?tipo=`, `/sync/Arriendo` | GET | `authToken`, `validateQuery`, `validateDoc` | Funcional — **nuevo 2026-12-06**, rutas de descarga (pull) |
 | `/sync/Ahorros` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional |
@@ -186,13 +201,17 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 - Soporte mDNS/Bonjour para exponer el servidor por nombre de host en la red local
   (`getLocalIPAddress()` existe pero no está conectado a nada).
 - ~~Testing automatizado~~ — **resuelto 2026-12-06** (Vitest). Falta cubrir `/cdn`.
-- Endpoint `update` en Auth para cambiar password/dirección/usuario.
-- Campo `REFERENCIA` / "cuenta contrato" en `Factura` (no existe en el schema del servidor).
-- Logout / invalidación real de tokens (el refresh token implementado el 2026-09-17 es
-  stateless — no hay lista de revocación ni forma de invalidarlo antes de su expiración de `7d`),
-  roles/permisos.
-- Rate limiting / protección contra fuerza bruta en `/auth/login`, `/auth/register` y
-  `/auth/refresh`.
+- ~~Endpoint `update` en Auth para cambiar password/dirección/usuario.~~ — **resuelto
+  2026-12-06** (`PATCH /auth/me`).
+- ~~Campo `REFERENCIA` / "cuenta contrato" en `Factura` (no existe en el schema del servidor).~~
+  — **resuelto 2026-12-06**.
+- ~~Logout / invalidación real de tokens (el refresh token implementado el 2026-09-17 es
+  stateless — no hay lista de revocación ni forma de invalidarlo antes de su expiración de `7d`)~~
+  — **resuelto 2026-12-06** con `tokenVersion` (el logout es global, no por dispositivo).
+  Roles/permisos siguen sin existir.
+- ~~Rate limiting / protección contra fuerza bruta en `/auth/login`, `/auth/register` y
+  `/auth/refresh`.~~ — **resuelto 2026-12-06** (contador en memoria por IP; si algún día hay
+  varias instancias del servidor, hay que moverlo a un store compartido).
 - ~~Middleware dedicado de validación de body para `/sync/Facturas` y `/sync/Recibos`~~ —
   **resuelto 2026-12-06** (`validateBody()`, para las cuatro rutas `POST` de `/sync`).
 

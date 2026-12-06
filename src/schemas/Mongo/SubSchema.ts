@@ -90,6 +90,10 @@ const TipoFacturaSchema = new Schema<TipoFactura>({
     // No es `required` en el schema porque las facturas guardadas antes no lo tienen (y
     // house.save() valida todos los sub-documentos); la validacion de body si lo exige.
     timestamp: { type: String, default: null },
+    // (2026-12-06) Fase 4: numero de referencia / cuenta contrato de la factura con la empresa.
+    // Se llama en mayusculas porque asi lo guarda el cliente en LocalFiles.json. Opcional: el
+    // cliente lo deja en "" cuando no lo conoce.
+    REFERENCIA: { type: String, default: "" },
     lastSyncedTimestamp: {
         type: Schema.Types.Date,
         set: (value: string | Date | null | undefined) => {

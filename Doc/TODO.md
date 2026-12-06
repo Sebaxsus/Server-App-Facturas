@@ -410,10 +410,24 @@
 
 ### Fase 4 — Features
 
-- [ ] Campo `REFERENCIA` / cuenta contrato en `TipoFactura` (coordinar con el cliente).
-- [ ] Endpoint de actualización de usuario (password, dirección, username).
-- [ ] Rate limiting en `/auth/*`.
-- [ ] (Opcional) Revocación de refresh tokens / logout.
+- [x] Campo `REFERENCIA` / cuenta contrato en `TipoFactura` (coordinar con el cliente).
+      (Resuelto 2026-12-06: `String` opcional, default `""`, mismo nombre que usa el cliente.)
+- [x] Endpoint de actualización de usuario (password, dirección, username).
+      (Resuelto 2026-12-06: `PATCH /auth/me`, pide `currentPassword`. También `GET /auth/me`.)
+- [x] Rate limiting en `/auth/*`.
+      (Resuelto 2026-12-06: `src/middleware/rateLimit.ts`, en memoria por IP, sin dependencias.)
+- [x] (Opcional) Revocación de refresh tokens / logout.
+      (Resuelto 2026-12-06: `User.tokenVersion` + `POST /auth/logout`. El logout cierra todas
+      las sesiones del usuario; cerrar solo un dispositivo requeriría guardar los refresh tokens.)
+- [ ] Coordinar con el cliente (`Mi_Primer_Electron`), en otra sesión:
+  - [ ] Mandar `REFERENCIA` en cada factura (ya está en `LocalFiles.json`, falta en el typedef
+        `Factura` de `Types/types.js`). Si se omite al actualizar, el servidor la deja en `""`.
+  - [ ] Pantalla o flujo para `PATCH /auth/me`: guardar los tokens nuevos si se cambió la
+        password; si `cambioDeCasa` es `true`, descartar los datos locales de la casa y
+        descargarlos de nuevo.
+  - [ ] Botón de logout (`POST /auth/logout`) y manejar `401` en `/auth/refresh` como
+        "sesión revocada, pedir login".
+  - [ ] Manejar `429 DEMASIADOS_INTENTOS` en el login (mostrar `retryAfter`).
 
 ### Fase 5 — Red local
 

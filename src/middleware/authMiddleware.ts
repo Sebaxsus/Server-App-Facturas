@@ -38,6 +38,8 @@ export const authToken = (req: AuthRequest, res: Response, next: NextFunction) =
         }
         req.user = {
             userId: user.userId,
+            // (2026-12-06) validateDoc lo compara con user.tokenVersion (revocacion de sesiones)
+            tokenVersion: user.tv ?? 0,
         };
         next()
     })

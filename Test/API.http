@@ -35,6 +35,34 @@ Content-Type: application/json
     "password": "test"
 }
 
+### Datos del usuario autenticado (fase 4)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+
+### Actualizar el usuario (fase 4): currentPassword siempre, y al menos uno de username, password, direccion
+# Si se cambia la password, la respuesta trae tokens nuevos y los anteriores dejan de servir:
+# vuelve a ejecutar el Login (con la password nueva) para que @token se actualice.
+PATCH {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "currentPassword": "test",
+    "username": "sebas"
+}
+
+### Cerrar sesion en todos los dispositivos (fase 4): despues hay que volver a hacer Login
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{token}}
+
+### Renovar el token de acceso con el refreshToken del Login
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{login.response.body.$.refreshToken}}"
+}
+
 ### Sincronizando Datos sin tener un LastSyncTimestamp
 
 POST {{baseUrl}}/sync/Ahorros
@@ -110,6 +138,7 @@ Content-Type: application/json
             "paginaDePago": "http://pagogas.com",
             "fechaDeLlegada": "2025-08-15T00:00:00",
             "bimestral": false,
+            "REFERENCIA": "60925589",
             "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {

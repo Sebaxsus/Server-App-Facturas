@@ -38,6 +38,7 @@ export interface IUser extends Document, UserData {
     passwordHash: string,
     houseId: Schema.Types.ObjectId, // Relacion entre una Casa a muchos Usuarios
     ahorros: MovimientoAhorro[],
+    tokenVersion: number,
     // lastSyncedTimestamp: Date | null, // Este campo se herada de la Interfaz UserData
     comparePassword: (password: string) => Promise<boolean> // Describiendo el metodo para que TS lo reconosca al Instancia desde el Objeto Mongoose generico
 }
@@ -50,6 +51,10 @@ const userSchema = new Schema<IUser>({
     passwordHash: { type: String, required: true }, 
     houseId: { type: Schema.Types.ObjectId, ref: House, required: true, index: true },
     ahorros: [MovimientoAhorroSchema],
+    // (2026-12-06) Fase 4: version de las sesiones del usuario. Va dentro de cada token (campo
+    // `tv`); al cambiar la password o hacer logout se incrementa y todos los tokens emitidos
+    // antes dejan de servir (refresh en /auth/refresh, access en las rutas de /sync).
+    tokenVersion: { type: Number, default: 0 },
     lastSyncedTimestamp: {
         type: Schema.Types.Date,
         set: (value: string | Date | null | undefined) => {

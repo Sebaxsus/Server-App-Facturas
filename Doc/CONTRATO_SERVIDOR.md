@@ -52,7 +52,13 @@ Todas las rutas viven bajo `/auth` (`src/routes/auth.ts`).
 | --- | --- | --- | --- | --- |
 | `/auth/register` | POST | `{ username, password, direccion }` (password en **texto plano**) | `201` `{ message, token, refreshToken, lastSyncedTimestamp }` | `400` si falta algún campo; `409` si `username` ya existe; `500` genérico en cualquier otro fallo |
 | `/auth/login` | POST | `{ username, password }` (password en **texto plano**) | `200` `{ token, refreshToken, lastSyncedTimestamp: user.lastSyncedTimestamp }` | `401` "Credenciales invalidas" (mensaje genérico, no distingue usuario inexistente de password incorrecta) |
-| `/auth/refresh` | POST | `{ refreshToken }` | `200` `{ token, refreshToken }` (rota ambos) | `400` si falta `refreshToken`; `401` si es inválido/expirado o si no es un token de tipo `refresh` |
+| `/auth/refresh` | POST | `{ refreshToken }` | `200` `{ token, refreshToken }` (rota ambos) | `400` si falta `refreshToken`; `401` si es inválido/expirado, si no es un token de tipo `refresh`, **si el usuario ya no existe o si el token fue revocado** (nuevo 2026-12-06) |
+| `/auth/me` | GET | — (requiere `Authorization: Bearer`) | `200` `{ username, direccion, lastSyncedTimestamp }` | `404` si el usuario no existe; `498` si la sesión fue revocada. **Nuevo 2026-12-06** |
+| `/auth/me` | PATCH | `{ currentPassword, username?, password?, direccion? }` (requiere `Authorization: Bearer`) | `200` `{ message, username, direccion, cambioDeCasa, token?, refreshToken? }` | `400` `{ message, errors }`; `401` si `currentPassword` no es correcta; `409` si el `username` ya existe; `498` si la sesión fue revocada. **Nuevo 2026-12-06** |
+| `/auth/logout` | POST | — (requiere `Authorization: Bearer`) | `200` `{ message }` | `498` si la sesión ya estaba revocada. **Nuevo 2026-12-06** |
+
+`/auth/register`, `/auth/login`, `/auth/refresh` y `PATCH /auth/me` tienen **límite de intentos**
+(ver más abajo); al pasarse responden `429`.
 
 Detalles relevantes para el cliente:
 
@@ -70,8 +76,65 @@ Detalles relevantes para el cliente:
 - `POST /auth/refresh` verifica el `refreshToken`, exige que su payload tenga `type === 'refresh'`
   (si se le manda un token de acceso normal, lo rechaza con `401`), y devuelve un `token` de
   acceso nuevo junto con un `refreshToken` nuevo (rotación simple, sin lista de revocación).
-- No hay rate limiting ni protección contra fuerza bruta en ninguno de los tres endpoints.
+- ~~No hay rate limiting ni protección contra fuerza bruta en ninguno de los tres endpoints.~~
+  **Resuelto 2026-12-06**, ver "Límite de intentos" más abajo.
 - `/auth/authenticate` **no existe** en el servidor (ver reconciliación, pregunta 2).
+
+#### Sesiones y revocación (nuevo 2026-12-06, fase 4)
+
+- Cada usuario tiene un `tokenVersion` (número, empieza en `0`). Los dos tokens llevan esa
+  versión en el campo `tv` del payload: access `{ userId, tv }`, refresh
+  `{ userId, type: 'refresh', tv }`. Los tokens emitidos antes de este cambio no traen `tv` y
+  se tratan como versión `0`, así que siguen sirviendo hasta que expiren.
+- `POST /auth/logout` y un cambio de password en `PATCH /auth/me` incrementan
+  `tokenVersion`. Desde ese momento **todos** los tokens anteriores del usuario, en todos sus
+  dispositivos, dejan de servir:
+  - el refresh token → `401` en `/auth/refresh` ("refreshToken revocado, inicie sesion de nuevo");
+  - el access token → `498` en todas las rutas de `/sync/*` y `/cdn/*` (las dos pasan por
+    `validateDoc`) y en `/auth/me`/`/auth/logout` ("La sesion fue cerrada (cambio de
+    password o logout). Inicie sesion de nuevo.").
+  El cliente ya trata `498` como "token inválido"; si al intentar `/auth/refresh` recibe
+  `401`, tiene que pedir login.
+- El logout es **global**: no hay forma de cerrar la sesión de un solo dispositivo (haría falta
+  guardar los refresh tokens en BD).
+
+#### `PATCH /auth/me` — actualizar los datos del usuario (nuevo 2026-12-06, fase 4)
+
+- `currentPassword` es obligatorio siempre, y al menos uno de `username`, `password`,
+  `direccion`. Cada campo que se mande tiene que ser texto no vacío; los errores vienen en
+  `errors`, igual que en `/sync`.
+- **`username`**: si ya lo usa otro usuario → `409` "El usuario ya existe".
+- **`password`**: se hashea, se revocan todas las sesiones y la respuesta trae `token` y
+  `refreshToken` nuevos para que este dispositivo siga conectado. **El cliente tiene que
+  reemplazar los tokens que tenga guardados por estos.** Si no se cambia la password, la
+  respuesta no trae tokens y los actuales siguen sirviendo.
+- **`direccion`**: se normaliza a minúsculas. Si es distinta de la actual, el usuario pasa a
+  la casa con esa dirección (se crea si no existe) y la respuesta trae `cambioDeCasa: true`.
+  - Ahorros de casa, facturas, recibos y arriendo **se quedan en la casa anterior**. Los
+    ahorros personales (`user.ahorros`) viajan con el usuario.
+  - `user.lastSyncedTimestamp` vuelve a `null`.
+  - **El cliente tiene que descartar sus datos locales de casa** y descargarlos de nuevo con
+    los `GET /sync/...` y guardar la fecha que devuelvan. Si sube los datos de la casa
+    anterior a una casa nueva que nunca se sincronizó, el servidor los acepta (el chequeo de
+    cliente desactualizado no aplica a una casa sin sincronizar).
+  - El mismo token sigue sirviendo: `validateDoc` lee el `houseId` del usuario en cada
+    request, así que las rutas de `/sync` ya apuntan a la casa nueva.
+
+#### Límite de intentos (nuevo 2026-12-06, fase 4)
+
+`src/middleware/rateLimit.ts`: contador en memoria por IP, ventana fija.
+
+| Ruta | Límite | Qué cuenta |
+| --- | --- | --- |
+| `POST /auth/login` | 10 cada 15 min | Solo intentos fallidos (respuesta `>= 400`). Los logins exitosos no suman. |
+| `POST /auth/register` | 10 por hora | Todos los intentos. |
+| `POST /auth/refresh` | 30 cada 15 min | Solo intentos fallidos. |
+| `PATCH /auth/me` | 10 cada 15 min | Solo intentos fallidos (p. ej. `currentPassword` incorrecta). |
+
+- Al llegar al límite, **cualquier** intento (incluso con la password correcta) responde `429`
+  `{ message, code: "DEMASIADOS_INTENTOS", retryAfter }` con el header `Retry-After` (en
+  segundos), hasta que termine la ventana.
+- Los contadores viven en memoria: se reinician al reiniciar el servidor.
 
 ### Middleware de autenticación (`src/middleware/authMiddleware.ts`)
 
@@ -93,7 +156,8 @@ Aplica a todas las rutas de `/sync/*` (no a `/auth/*`, que no lo requiere, ni a 
 - Si el token decodifica con `type === 'refresh'` → `401` (**nuevo 2026-09-17**: evita que un
   `refreshToken` se use para autenticar contra `/sync/*`, ya que comparte `JWT_SECRET` y también
   trae `userId` en el payload).
-- Si es válido, inyecta `req.user = { userId }` y continúa.
+- Si es válido, inyecta `req.user = { userId, tokenVersion }` (`tokenVersion` = `tv` del
+  token, `0` si no lo trae; **nuevo 2026-12-06**) y continúa.
 
 ### Middleware de resolución de casa (`src/middleware/documentValidation.ts`)
 
@@ -106,6 +170,9 @@ los handlers.
   usuario, Porfavor registre una!.".
 - Si el usuario o la casa referenciada no existen en base de datos → `404` con mensaje
   específico por entidad.
+- **Nuevo 2026-12-06**: si el `tv` del token no coincide con `user.tokenVersion` (sesión
+  revocada por logout o cambio de password) → `498` "La sesion fue cerrada (cambio de password
+  o logout). Inicie sesion de nuevo.".
 
 ## Esquemas de datos (MongoDB / Mongoose)
 
@@ -132,6 +199,7 @@ ellas. Cada `House` embebe sus propias sub-colecciones de datos financieros.
 | `passwordHash` | `String` | `required`. Hash bcrypt, nunca el password en claro. |
 | `houseId` | `ObjectId` (ref `House`) | `required`, indexado. |
 | `ahorros` | `[MovimientoAhorroSchema]` | Array embebido, **personal del usuario** (distinto del `ahorros` de `House`). |
+| `tokenVersion` | `Number` | Default `0`. **Nuevo 2026-12-06**: versión de sesión, va en el campo `tv` de los tokens; se incrementa con logout o cambio de password (ver "Sesiones y revocación"). |
 | `lastSyncedTimestamp` | `Date \| null` | Mismo setter que en `House`. A diferencia de `House`, este campo lo escribe con el timestamp que **envía el cliente** (o `null` si no lo manda) — no lo genera el servidor. |
 
 Método de instancia: `user.comparePassword(password)` → `bcrypt.compare(password,
@@ -143,13 +211,15 @@ this.passwordHash)`.
 | --- | --- | --- | --- |
 | `MovimientoAhorroSchema` | `String`, `required`, `_id: false` | `movimiento`, `fecha`, `usuario` (todos `String` `required`), `monto` (`Number` `required`), `timestamp` (`String` `required`, indexado) | **Cliente** (UUID generado localmente) |
 | `RecibosSchema` | `String`, `required`, `_id: false` | `tipoFacturaId`, `fechaDePago`, `timestamp` (todos `String` `required`), `comprobanteId` (`String`, renombrado 2026-09-25, antes `comprobante`; **desde 2026-12-06 solo es `required` si `estado` es `'Pagado'`**, sin distinguir mayúsculas — un recibo `'Pendiente'` o `'Por llegar'` puede ir sin comprobante), `estado` (`String`, default `'Pendiente'`, valores que usa el cliente: `'Pagado' | 'Pendiente' | 'Por llegar'`) | **Cliente** (UUID) |
-| `TipoFacturaSchema` | ObjectId autogenerado, `_id: true` | `tipo`, `empresa`, `paginaDePago`, `fechaDeLlegada` (todos `String` `required`), `bimestral` (`Boolean` `required`), `timestamp` (`String` ISO, default `null`; **nuevo 2026-12-06**, no es `required` en el schema porque las facturas viejas no lo tienen, pero la validación de body lo exige), `lastSyncedTimestamp` (`Date`, setter ISO→Date, default `null`) | **Servidor** (Mongo `ObjectId`) |
+| `TipoFacturaSchema` | ObjectId autogenerado, `_id: true` | `tipo`, `empresa`, `paginaDePago`, `fechaDeLlegada` (todos `String` `required`), `bimestral` (`Boolean` `required`), `timestamp` (`String` ISO, default `null`; **nuevo 2026-12-06**, no es `required` en el schema porque las facturas viejas no lo tienen, pero la validación de body lo exige), `REFERENCIA` (`String`, default `""`; **nuevo 2026-12-06**, número de referencia / cuenta contrato con la empresa, opcional, mismo nombre en mayúsculas que usa el cliente), `lastSyncedTimestamp` (`Date`, setter ISO→Date, default `null`) | **Servidor** (Mongo `ObjectId`) |
 | `ArriendoSchema` | ObjectId autogenerado, `_id: true` | `fechaDePago`, `direccion`, `arrendatario` (todos `String` `required`), `valor` (`Number` `required`), `lastSyncedTimestamp` (`Date`, mismo setter) | **Servidor** (Mongo `ObjectId`) |
 
 Ninguno de los schemas usa la opción `timestamps: true` de Mongoose — todos los campos de fecha
 son manejados manualmente por la aplicación.
 
-**No existe** ningún campo `REFERENCIA` en `TipoFacturaSchema` (ver reconciliación, pregunta 4).
+~~**No existe** ningún campo `REFERENCIA` en `TipoFacturaSchema` (ver reconciliación, pregunta 4).~~
+**Actualizado 2026-12-06**: `REFERENCIA` ya existe en `TipoFacturaSchema` (ver tabla de arriba y
+`POST /sync/Facturas`).
 `Recibo` no distingue semánticamente `fechaDePago` de `timestamp` más allá de guardarlos como
 `String` — el servidor no valida ni interpreta su significado (ver reconciliación, pregunta 5).
 
@@ -310,6 +380,11 @@ puede guardarla como "hasta aquí estoy al día".
   factura sin `timestamp` → `400`. El cliente (`Mi_Primer_Electron`, tipo `Factura` en
   `Types/types.js`) todavía no tiene este campo: hasta que lo mande, `/sync/Facturas` rechaza
   todas sus facturas.
+- **Nuevo 2026-12-06 (fase 4) — `TipoFactura.REFERENCIA`**: número de referencia / cuenta
+  contrato con la empresa. Opcional; si viene tiene que ser texto (puede ser `""`), si no → `400`.
+  Se guarda como `""` cuando no viene. Al actualizar una factura se reemplaza completa: si el
+  cliente omite `REFERENCIA`, queda en `""`. El cliente ya lo guarda en `LocalFiles.json` con
+  este mismo nombre.
 - **Desde 2026-12-06** se descarta el `lastSyncedTimestamp` que venga en cada factura (lo pone el
   servidor en `/sync/Recibos`); una factura nueva arranca con `null`.
 - Aplica `syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")` — la propiedad
@@ -485,6 +560,9 @@ aquí; ese archivo no se modifica desde esta sesión):
    **no existe** en `TipoFacturaSchema` ni en la interfaz `TipoFactura` del servidor. Sigue
    pendiente de implementación server-side (relacionado con el TODO "cuenta contrato" en
    `Doc/TODO.md`).
+   **Actualizado 2026-12-06**: implementado. `REFERENCIA` es un `String` opcional (default
+   `""`) de cada factura; se sube en `POST /sync/Facturas` y se descarga en
+   `GET /sync/Facturas`. Antes de este cambio Mongoose lo descartaba en silencio.
 5. **¿El significado de `fechaDePago`/`timestamp` en `Recibo` coincide del lado servidor?** El
    servidor no tiene ninguna lógica que interprete el significado de estos dos campos — los
    persiste tal cual como `String`, sin validación semántica. No hay forma de confirmar desde el

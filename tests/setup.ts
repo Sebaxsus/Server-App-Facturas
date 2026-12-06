@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import mongoose from 'mongoose'
 import { MongoMemoryServer } from 'mongodb-memory-server'
+import { resetRateLimits } from '../src/middleware/rateLimit.js'
 
 process.env.JWT_SECRET = 'jwt-secret-de-prueba'
 
@@ -17,8 +18,9 @@ beforeAll(async () => {
     await mongoose.connect(mongod.getUri(), { dbName: 'test-app-facturas' })
 })
 
-// Cada test arranca con la base vacia
+// Cada test arranca con la base vacia (y con los limites de intentos de /auth en cero)
 afterEach(async () => {
+    resetRateLimits()
     const collections = await mongoose.connection.db?.collections() ?? []
     await Promise.all(collections.map(collection => collection.deleteMany({})))
 })
