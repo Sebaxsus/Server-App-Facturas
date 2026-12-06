@@ -231,16 +231,50 @@ describe('POST /sync/Recibos', () => {
         expect(res.status).toBe(400)
     })
 
-    // Bug conocido: RecibosSchema marca comprobanteId como required, asi que un recibo
-    // sin comprobante (por ejemplo uno Pendiente) hace fallar el save() y responde 500.
-    // Falta decidir si comprobanteId debe ser opcional.
-    it.fails('acepta un recibo sin comprobante (comprobanteId vacio)', async () => {
+    // Regla (2026-12-06): el comprobante solo es obligatorio si el recibo esta Pagado.
+    it.each(['Pendiente', 'Por llegar', 'Por Llegar'])('acepta un recibo "%s" sin comprobante', async (estado) => {
         const facturaId = await crearFactura()
         const res = await api().post('/sync/Recibos').set(bearer(token)).send({
             tipo: 'Facturas',
-            recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pendiente' }],
+            recibos: [{ ...recibo('r1', facturaId, ''), estado }],
         })
         expect(res.status).toBe(200)
+    })
+
+    it('un recibo pendiente que se paga se actualiza con su comprobante', async () => {
+        const facturaId = await crearFactura()
+        await api().post('/sync/Recibos').set(bearer(token)).send({
+            tipo: 'Facturas',
+            recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pendiente', timestamp: '2025-08-01T00:00:00.000Z' }],
+        })
+        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+            tipo: 'Facturas',
+            recibos: [{ ...recibo('r1', facturaId, 'id-de-cdn'), estado: 'Pagado', timestamp: '2025-08-15T00:00:00.000Z' }],
+        })
+
+        expect(res.status).toBe(200)
+        const [guardado] = (await casa()).recibosFacturas
+        expect(guardado).toMatchObject({ _id: 'r1', estado: 'Pagado', comprobanteId: 'id-de-cdn' })
+    })
+
+    it('no guarda un recibo Pagado sin comprobante', async () => {
+        const facturaId = await crearFactura()
+        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+            tipo: 'Facturas',
+            recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pagado' }],
+        })
+        expect(res.ok).toBe(false)
+        expect((await casa()).recibosFacturas).toHaveLength(0)
+    })
+
+    // Bug conocido (fase 3, middleware de validacion): hoy el error de Mongoose responde 500.
+    it.fails('responde 400 si un recibo Pagado no trae comprobante', async () => {
+        const facturaId = await crearFactura()
+        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+            tipo: 'Facturas',
+            recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pagado' }],
+        })
+        expect(res.status).toBe(400)
     })
 })
 

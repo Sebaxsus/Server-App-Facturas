@@ -60,7 +60,17 @@ const RecibosSchema = new Schema<Recibo>({
     _id: { type: String, required: true, index: true },
     tipoFacturaId: { type: String, required: true },
     fechaDePago: { type: String, required: true },
-    comprobanteId: { type: String, required: true },
+    // comprobanteId: { type: String, required: true },
+    // (2026-12-06) El comprobante solo es obligatorio si el recibo ya esta Pagado: un recibo
+    // recien generado ("Pendiente" o "Por llegar") todavia no tiene comprobante; cuando se paga
+    // cambia su estado a "Pagado" y ahi se le agrega. Se compara sin mayusculas porque el
+    // cliente usa tanto "Por llegar" como "Por Llegar".
+    comprobanteId: {
+        type: String,
+        required: function (this: Recibo) {
+            return this.estado?.toLowerCase() === 'pagado'
+        }
+    },
     timestamp: { type: String, required: true },
     estado: { type: String, default: 'Pendiente' }
 }, { _id: false })

@@ -232,7 +232,9 @@
 - [x] Eliminar los logs de password, JWT y `JWT_SECRET` (también del archivo `logs/app.log`).
       (Los logs viejos en `logs/app.log` / `app.log.old` desaparecen solos con la rotación al
       arrancar dos veces.)
-- [ ] Revisar los scripts `dev`/`dev:log` (`--esm` no es un flag real de `ts-node-dev`).
+- [x] Revisar los scripts `dev`/`dev:log` (`--esm` no es un flag real de `ts-node-dev`).
+      (Resuelto 2026-12-06: el autor instaló `tsx` y desinstaló `ts-node-dev`; `npm run dev:log`
+      arranca y conecta a Mongo.)
       (2026-12-06: los scripts ya usan `tsx watch`; se confirmó que `ts-node-dev` fallaba con
       Node 24 (`Must use import to load ES Module`). Falta instalar `tsx` y desinstalar
       `ts-node-dev`: `npm uninstall ts-node-dev && npm install -D tsx`.)
@@ -252,18 +254,27 @@
 
 **Hallazgos de la fase 2** (encontrados al escribir los tests):
 
-- [ ] `RecibosSchema.comprobanteId` es `required`: un recibo sin comprobante (por ejemplo uno
+- [x] `RecibosSchema.comprobanteId` es `required`: un recibo sin comprobante (por ejemplo uno
       `Pendiente`, o el segundo ejemplo de `Test/API.http` con `comprobanteId: ""`) hace fallar
       el `save()` y `/sync/Recibos` responde `500`. Falta decidir si debe ser opcional. Test:
       "acepta un recibo sin comprobante" (`it.fails`).
+      (Resuelto 2026-12-06, decisión del autor: un recibo solo puede ir sin comprobante si recién
+      se generó y está `Pendiente` o `Por llegar`; al pagarse solo cambia su estado a `Pagado` y
+      ahí se le agrega el comprobante. `comprobanteId` ahora es `required` solo con
+      `estado: 'Pagado'`. Un `Pagado` sin comprobante sigue respondiendo `500` en vez de `400`
+      hasta la fase 3 — test `it.fails` "responde 400 si un recibo Pagado no trae comprobante".)
+- [ ] El cliente usa `"Por llegar"` (`Types/types.js`) y `"Por Llegar"` (`Modules/Utils.js`) para el
+      mismo estado. El servidor compara sin mayúsculas, pero conviene unificarlo del lado cliente
+      antes de validar `estado` con un enum en la fase 3.
 - [ ] Un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`, que
       tampoco está en los ejemplos de `Test/API.http`) llega hasta Mongoose y responde `500` en
       vez de `400`. Se resuelve con el middleware de validación de la fase 3. Test: "responde 400
       si a una factura le falta un campo requerido" (`it.fails`).
-- [ ] `package.json`: `vitest`, `supertest` y `mongodb-memory-server` quedaron en
+- [x] `package.json`: `vitest`, `supertest` y `mongodb-memory-server` quedaron en
       `dependencies`; deberían ir en `devDependencies`. Falta también `@types/supertest` (los
       tests se ejecutan igual, pero el editor marca el import) y seguir con `tsx` (ver fase 1):
       `npm uninstall ts-node-dev && npm install -D tsx vitest supertest mongodb-memory-server @types/supertest`.
+      (Resuelto 2026-12-06 por el autor.)
 - [ ] Tests de `/cdn` (subida y descarga a través del reverse proxy).
 
 ### Fase 3 — Consistencia de sync

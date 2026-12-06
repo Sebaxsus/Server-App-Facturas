@@ -142,7 +142,7 @@ this.passwordHash)`.
 | Sub-schema | `_id` | Campos | Quién genera `_id` |
 | --- | --- | --- | --- |
 | `MovimientoAhorroSchema` | `String`, `required`, `_id: false` | `movimiento`, `fecha`, `usuario` (todos `String` `required`), `monto` (`Number` `required`), `timestamp` (`String` `required`, indexado) | **Cliente** (UUID generado localmente) |
-| `RecibosSchema` | `String`, `required`, `_id: false` | `tipoFacturaId`, `fechaDePago`, `comprobanteId` (renombrado 2026-09-25, antes `comprobante`), `timestamp` (todos `String` `required`), `estado` (`String`, default `'Pendiente'`) | **Cliente** (UUID) |
+| `RecibosSchema` | `String`, `required`, `_id: false` | `tipoFacturaId`, `fechaDePago`, `timestamp` (todos `String` `required`), `comprobanteId` (`String`, renombrado 2026-09-25, antes `comprobante`; **desde 2026-12-06 solo es `required` si `estado` es `'Pagado'`**, sin distinguir mayúsculas — un recibo `'Pendiente'` o `'Por llegar'` puede ir sin comprobante), `estado` (`String`, default `'Pendiente'`, valores que usa el cliente: `'Pagado' | 'Pendiente' | 'Por llegar'`) | **Cliente** (UUID) |
 | `TipoFacturaSchema` | ObjectId autogenerado, `_id: true` | `tipo`, `empresa`, `paginaDePago`, `fechaDeLlegada` (todos `String` `required`), `bimestral` (`Boolean` `required`), `lastSyncedTimestamp` (`Date`, setter ISO→Date, default `null`) | **Servidor** (Mongo `ObjectId`) |
 | `ArriendoSchema` | ObjectId autogenerado, `_id: true` | `fechaDePago`, `direccion`, `arrendatario` (todos `String` `required`), `valor` (`Number` `required`), `lastSyncedTimestamp` (`Date`, mismo setter) | **Servidor** (Mongo `ObjectId`) |
 

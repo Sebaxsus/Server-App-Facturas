@@ -245,8 +245,9 @@ del 2026-09-04". Resumen por archivo:
   no incluye el campo `valor`, que el schema marca como `required` — probablemente fallaría si
   se ejecuta tal cual; contiene tokens JWT reales embebidos como ejemplo (ver sección 6).
 - ~~**Sin dependencias de testing instaladas**~~ — **resuelto 2026-12-06** (Vitest).
-- **`RecibosSchema.comprobanteId` es `required`** (encontrado por los tests, 2026-12-06): un recibo
-  sin comprobante hace fallar el `save()` y `/sync/Recibos` responde `500`.
+- ~~**`RecibosSchema.comprobanteId` es `required`** (encontrado por los tests, 2026-12-06): un recibo
+  sin comprobante hace fallar el `save()` y `/sync/Recibos` responde `500`.~~ — **resuelto
+  2026-12-06**: solo es obligatorio si `estado` es `Pagado` (decisión del autor).
 - **Errores de validación de Mongoose responden `500`** (encontrado por los tests, 2026-12-06):
   un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`) no se
   valida antes y termina en el `catch` genérico. Lo resuelve el middleware de validación pendiente.
