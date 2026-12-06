@@ -49,6 +49,11 @@
 > `tipoFacturaId`; los `lastSyncedTimestamp` de `House`, `tipoFactura[]` y `arriendo` los genera
 > siempre el servidor; `/sync/Arriendo` responde `200`; `validateDoc` hace una sola query al
 > usuario. Los tests encontraron que una factura existente nunca se actualiza (sección 5).
+>
+> **Actualizado 2026-12-06 (5)**: `TipoFactura` tiene `timestamp` y las facturas existentes ya se
+> pueden actualizar (cambio de contrato: el cliente tiene que mandar `timestamp`). Queda sin
+> resolver el riesgo de que un usuario nuevo de la casa sobrescriba facturas con datos erróneos
+> (sección 4).
 
 ## 1. Arquitectura
 
@@ -189,6 +194,11 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   *"Esto me pone a pensar que como el server es el 'Indicador de Verdad Absoluta' El server
   siempre deberia ser el que crea la fecha de lastSyncTimestamp."* **Decidido 2026-12-06**: lo
   genera siempre el servidor; **implementado 2026-12-06** (también para `arriendo`).
+- **Sobrescritura de facturas por un usuario nuevo** (señalado por el autor, 2026-12-06): la
+  resolución por `timestamp` (last-write-wins) no sabe si los datos son correctos. Un usuario que
+  se registra en una casa existente y crea una factura con el mismo `tipo` la sobrescribe para
+  toda la casa. De fondo, no hay ninguna ruta para descargar los datos de la casa. Opciones en
+  `Doc/CONTRATO_SERVIDOR.md`. **Sin resolver.**
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos
@@ -243,10 +253,10 @@ del 2026-09-04". Resumen por archivo:
   - ~~En el working tree actual (sin commitear), la respuesta de `/sync/Arriendo` cambió de `200`
     con `syncedCount: null` a `201` con `syncedCount: 1`.~~ — **resuelto 2026-12-06**: `200` con
     `syncedCount: 1`, como el resto de rutas de sync.
-  - **`/sync/Facturas` nunca actualiza una factura existente** (encontrado por los tests,
+  - ~~**`/sync/Facturas` nunca actualiza una factura existente** (encontrado por los tests,
     2026-12-06): `syncCollection` compara `timestamp`, pero `TipoFactura` no tiene ese campo, así
-    que la comparación siempre da `false` y el cambio se ignora sin error. Falta decidir cómo
-    versionar las facturas.
+    que la comparación siempre da `false` y el cambio se ignora sin error.~~ — **resuelto
+    2026-12-06**: se agregó `TipoFactura.timestamp`.
 - **`src/interfaces/authInterface.ts`** y **`src/interfaces/interfaces.ts`**: bloques de código
   muerto comentado con diseños descartados — interfaces `userData`/`houseData` completas (mismo
   intento abandonado que en `documentValidation.ts`), y una versión antigua de `UserData` con

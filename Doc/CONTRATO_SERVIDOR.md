@@ -143,7 +143,7 @@ this.passwordHash)`.
 | --- | --- | --- | --- |
 | `MovimientoAhorroSchema` | `String`, `required`, `_id: false` | `movimiento`, `fecha`, `usuario` (todos `String` `required`), `monto` (`Number` `required`), `timestamp` (`String` `required`, indexado) | **Cliente** (UUID generado localmente) |
 | `RecibosSchema` | `String`, `required`, `_id: false` | `tipoFacturaId`, `fechaDePago`, `timestamp` (todos `String` `required`), `comprobanteId` (`String`, renombrado 2026-09-25, antes `comprobante`; **desde 2026-12-06 solo es `required` si `estado` es `'Pagado'`**, sin distinguir mayúsculas — un recibo `'Pendiente'` o `'Por llegar'` puede ir sin comprobante), `estado` (`String`, default `'Pendiente'`, valores que usa el cliente: `'Pagado' | 'Pendiente' | 'Por llegar'`) | **Cliente** (UUID) |
-| `TipoFacturaSchema` | ObjectId autogenerado, `_id: true` | `tipo`, `empresa`, `paginaDePago`, `fechaDeLlegada` (todos `String` `required`), `bimestral` (`Boolean` `required`), `lastSyncedTimestamp` (`Date`, setter ISO→Date, default `null`) | **Servidor** (Mongo `ObjectId`) |
+| `TipoFacturaSchema` | ObjectId autogenerado, `_id: true` | `tipo`, `empresa`, `paginaDePago`, `fechaDeLlegada` (todos `String` `required`), `bimestral` (`Boolean` `required`), `timestamp` (`String` ISO, default `null`; **nuevo 2026-12-06**, no es `required` en el schema porque las facturas viejas no lo tienen, pero la validación de body lo exige), `lastSyncedTimestamp` (`Date`, setter ISO→Date, default `null`) | **Servidor** (Mongo `ObjectId`) |
 | `ArriendoSchema` | ObjectId autogenerado, `_id: true` | `fechaDePago`, `direccion`, `arrendatario` (todos `String` `required`), `valor` (`Number` `required`), `lastSyncedTimestamp` (`Date`, mismo setter) | **Servidor** (Mongo `ObjectId`) |
 
 Ninguno de los schemas usa la opción `timestamps: true` de Mongoose — todos los campos de fecha
@@ -246,7 +246,12 @@ favor de rutas específicas por tipo de dato).
 
 - Body: `{ tipoFactura: TipoFactura[], lastSyncedTimestamp? }`.
 - Validación (`facturasValidator`): cada factura necesita `tipo`, `empresa`, `paginaDePago`,
-  `fechaDeLlegada` (texto no vacío) y `bimestral` (`boolean`).
+  `fechaDeLlegada` (texto no vacío), `bimestral` (`boolean`) y **`timestamp`** (fecha ISO).
+- **Cambio de contrato 2026-12-06 — `TipoFactura.timestamp`**: fecha ISO de la última
+  modificación de la factura en el cliente, igual que en ahorros y recibos. **Es obligatorio**: una
+  factura sin `timestamp` → `400`. El cliente (`Mi_Primer_Electron`, tipo `Factura` en
+  `Types/types.js`) todavía no tiene este campo: hasta que lo mande, `/sync/Facturas` rechaza
+  todas sus facturas.
 - **Desde 2026-12-06** se descarta el `lastSyncedTimestamp` que venga en cada factura (lo pone el
   servidor en `/sync/Recibos`); una factura nueva arranca con `null`.
 - Aplica `syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")` — la propiedad
@@ -255,10 +260,44 @@ favor de rutas específicas por tipo de dato).
 - Respuesta `200` incluye `ids: [[tipo, _id], ...]` — el mapeo `tipo → ObjectId` que el cliente
   necesita para poder referenciar la factura en `/sync/Recibos` después.
 - Mismo patrón de timestamps que `Ahorros`.
-- **Bug conocido (2026-12-06)**: una factura que ya existe **nunca se actualiza**.
-  `syncCollection` compara `timestamp`, pero `TipoFactura` no tiene ese campo, así que la
-  comparación siempre da `false` (`syncedCount: 0`, el cambio se ignora sin error). Test
-  `it.fails` en `tests/fase3.test.ts`.
+- **Actualización de facturas (desde 2026-12-06)**: si ya existe una factura con el mismo `tipo`
+  y el `timestamp` entrante es más reciente, se sobrescriben sus datos (`empresa`,
+  `paginaDePago`, `fechaDeLlegada`, `bimestral`, `timestamp`) y cuenta en `syncedCount`. Se
+  conservan su **`_id`** (los recibos lo referencian en `tipoFacturaId`) y su
+  **`lastSyncedTimestamp`** (lo pone el servidor). Si el entrante es más viejo o igual, se ignora.
+  Una factura guardada antes de este cambio (sin `timestamp`) se actualiza con cualquier entrante.
+  Antes de este cambio una factura existente nunca se actualizaba.
+- Cambiar el `tipo` no renombra la factura: como se compara por `tipo`, se crea una factura
+  nueva y la vieja queda como estaba.
+
+#### Riesgo conocido: un usuario nuevo puede sobrescribir las facturas de la casa
+
+> **Sin resolver (2026-12-06), señalado por el autor.** La resolución es last-write-wins por
+> `timestamp`: el servidor no sabe si los datos son correctos, solo cuál es más reciente.
+>
+> **Escenario:** una persona crea una cuenta con la dirección de una casa que ya existe (queda
+> vinculada a esa `House`) y crea en su cliente, por ejemplo, la factura "Gas" con datos
+> erróneos. Su `timestamp` es más reciente que el de la factura guardada, así que al sincronizar
+> **sobrescribe la factura de toda la casa**. Lo mismo pasa con cualquier cliente que edite sin
+> haber recibido antes los cambios de los demás. El test "RIESGO: un usuario nuevo de la misma
+> casa sobrescribe la factura..." (`tests/fase3.test.ts`) documenta este comportamiento actual.
+>
+> **Causa de fondo:** el servidor no tiene ninguna ruta para que el cliente descargue los datos de
+> la casa (el único `GET` es `/sync/last-sync`, que solo devuelve una fecha). Un cliente nuevo no
+> puede partir de lo que ya está en el servidor; solo puede subir lo suyo.
+>
+> **Opciones para resolverlo** (pendiente de decisión, ver `Doc/TODO.md`):
+>
+> 1. **Rutas de descarga (pull)**, por ejemplo `GET /sync/Facturas`: un cliente nuevo o
+>    desactualizado descarga primero los datos de la casa y después sube sus cambios. Hace falta
+>    igual para que el servidor funcione como fuente de verdad.
+> 2. **Solo puede actualizar quien ya conoce la factura**: para sobrescribir una factura existente
+>    el cliente tendría que mandar su `_id` (que solo obtiene después de sincronizarla o
+>    descargarla). Una factura sin `_id` cuyo `tipo` ya existe en la casa respondería `409` en vez
+>    de sobrescribir, y el cliente adoptaría la del servidor. Ataca justo el caso del usuario nuevo.
+> 3. **Rechazar clientes desactualizados**: si `user.lastSyncedTimestamp` es anterior a
+>    `house.lastSyncedTimestamp`, responder `409` hasta que el cliente descargue los cambios.
+>    Más general, pero afecta a todas las rutas y depende de la opción 1.
 
 ### `POST /sync/Recibos`
 
@@ -320,6 +359,9 @@ Función helper reutilizada por `Ahorros`, `Facturas` y `Recibos`. Por cada item
 2. Si existe: compara `timestamp` de BD vs. `timestamp` entrante (parseados a `Date`) — **si el
    entrante es más reciente, sobrescribe** el item completo. Si no, lo deja igual. Es
    last-write-wins **a nivel de item individual**, no a nivel de colección completa.
+   **Desde 2026-12-06**: si el item de BD no tiene un `timestamp` válido, gana el entrante; y la
+   función recibe `camposDelServidor`, campos que se conservan del item de BD al sobrescribirlo
+   (`Facturas` usa `["_id", "lastSyncedTimestamp"]`; `Ahorros` y `Recibos`, ninguno).
 3. Si no existe: lo agrega (`push`) a la colección.
 
 Este es el mecanismo real de "Server as Source of Truth con resolución por timestamp" — pero

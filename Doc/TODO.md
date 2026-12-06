@@ -296,12 +296,26 @@
 
 **Hallazgos de la fase 3:**
 
-- [ ] `/sync/Facturas`: una factura que ya existe nunca se actualiza. `syncCollection` compara
+- [x] `/sync/Facturas`: una factura que ya existe nunca se actualiza. `syncCollection` compara
       `timestamp`, pero `TipoFactura` no tiene ese campo (`new Date(undefined)` es `Invalid
       Date` y la comparación siempre da `false`), así que editar por ejemplo la empresa se
       ignora sin error (`syncedCount: 0`). Hay que decidir cómo versionar las facturas: agregar
       `timestamp` a `TipoFactura` (y al cliente) o comparar de otra forma. Test `it.fails` en
       `tests/fase3.test.ts`.
+      (Resuelto 2026-12-06, decisión del autor: `TipoFactura` tiene `timestamp` (fecha ISO,
+      obligatorio en el body). Una factura existente se actualiza si el entrante es más reciente,
+      conservando su `_id` y su `lastSyncedTimestamp`. Ver `Doc/CONTRATO_SERVIDOR.md`.)
+- [ ] **Pendiente en el cliente (`Mi_Primer_Electron`)**: agregar `timestamp` al tipo `Factura`
+      (`Types/types.js`), actualizarlo cada vez que se edita una factura y mandarlo en
+      `/sync/Facturas`. Hasta entonces el servidor responde `400` a todas sus facturas.
+- [ ] **Riesgo señalado por el autor (2026-12-06), falta decidir la solución**: con last-write-wins
+      por `timestamp`, una persona que crea una cuenta en una casa que ya existe puede crear
+      localmente una factura con el mismo `tipo` y datos erróneos; su `timestamp` es más reciente y
+      sobrescribe la de toda la casa. La causa de fondo es que no existe ninguna ruta para
+      descargar los datos de la casa (solo `GET /sync/last-sync`). Opciones en
+      `Doc/CONTRATO_SERVIDOR.md` (sección `POST /sync/Facturas`, "Riesgo conocido"): rutas de
+      descarga, exigir el `_id` para sobrescribir una factura existente (`409` si no viene), o
+      rechazar clientes desactualizados.
 - [x] `lastSyncedTimestamp: null` del cliente se guardaba como `1970-01-01` (`new Date(null)`).
       Corregido 2026-12-06: ahora queda `null`.
 - [x] `Test/API.http`: los ejemplos de facturas no tenían `bimestral` (ahora la validación lo

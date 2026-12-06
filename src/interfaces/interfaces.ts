@@ -31,6 +31,8 @@ export interface TipoFactura {
     paginaDePago: string,
     fechaDeLlegada: string,
     bimestral: boolean,
+    // (2026-12-06) Fecha ISO de la ultima modificacion en el cliente (null en facturas viejas)
+    timestamp: string | null,
     lastSyncedTimestamp: String | Date | null, // Cadena de caracterser con Formato Date ISO
 }
 

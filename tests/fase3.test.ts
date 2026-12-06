@@ -13,6 +13,7 @@ const factura = (tipo: string) => ({
     paginaDePago: 'http://pago.com',
     fechaDeLlegada: '2025-08-15T00:00:00',
     bimestral: false,
+    timestamp: "2025-08-01T00:00:00.000Z",
 })
 
 const recibo = (_id: string, tipoFacturaId: string) => ({
@@ -136,15 +137,70 @@ describe('POST /sync/Arriendo — respuesta', () => {
     })
 })
 
-describe('hallazgos de la fase 3', () => {
-    // Bug conocido: syncCollection decide si sobrescribe comparando item.timestamp, pero
-    // TipoFactura no tiene ese campo (new Date(undefined) es Invalid Date y la comparacion
-    // siempre da false). Resultado: una factura ya guardada nunca se puede editar.
-    it.fails('editar una factura existente (por ejemplo su empresa) se guarda', async () => {
+describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
+    const MAS_NUEVO = '2025-09-01T00:00:00.000Z'
+    const MAS_VIEJO = '2025-07-01T00:00:00.000Z'
+
+    it('una factura con timestamp mas reciente actualiza la guardada', async () => {
         await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
-        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti' }] })
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_NUEVO }] })
+
+        expect(res.status).toBe(200)
+        expect(res.body.syncedCount).toBe(1)
+        expect((await casa()).tipoFactura[0]).toMatchObject({ empresa: 'Vanti', timestamp: MAS_NUEVO })
+    })
+
+    it('una factura con timestamp mas viejo se ignora', async () => {
+        await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_VIEJO }] })
+
+        expect(res.body.syncedCount).toBe(0)
+        expect((await casa()).tipoFactura[0]!.empresa).toBe('Empresa Gas')
+    })
+
+    it('al actualizarse conserva su _id y su lastSyncedTimestamp (los recibos siguen apuntando a ella)', async () => {
+        const [gas] = await crearFacturas('Gas')
+        await post('/sync/Recibos', { tipo: 'Facturas', recibos: [recibo('r1', gas!)] })
+        const syncAntes = (await casa()).tipoFactura[0]!.lastSyncedTimestamp
+
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_NUEVO }] })
+
+        const actualizada = (await casa()).tipoFactura[0]!
+        expect(actualizada._id.toString()).toBe(gas)
+        expect(res.body.ids).toEqual([['Gas', gas]])
+        expect(actualizada.lastSyncedTimestamp).toEqual(syncAntes)
+    })
+
+    it('una factura guardada antes de que existiera el campo (sin timestamp) se puede actualizar', async () => {
+        const house = await casa()
+        house.tipoFactura.push({ ...factura('Gas'), timestamp: null } as never)
+        await house.save()
+
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_VIEJO }] })
 
         expect(res.body.syncedCount).toBe(1)
         expect((await casa()).tipoFactura[0]!.empresa).toBe('Vanti')
+    })
+
+    it('responde 400 si una factura no trae timestamp', async () => {
+        const { timestamp, ...sinTimestamp } = factura('Gas')
+        const res = await post('/sync/Facturas', { tipoFactura: [sinTimestamp] })
+
+        expect(res.status).toBe(400)
+        expect(res.body.errors).toEqual(['tipoFactura[0].timestamp: es obligatorio y debe ser una fecha valida (ISO)'])
+    })
+
+    // Riesgo conocido (documentado en Doc/CONTRATO_SERVIDOR.md): last-write-wins por timestamp
+    // no sabe si los datos son correctos. Un usuario nuevo de la misma casa que crea localmente
+    // una factura con el mismo tipo tiene un timestamp mas reciente y sobrescribe la de la casa.
+    // Este test documenta el comportamiento actual, no el deseado.
+    it('RIESGO: un usuario nuevo de la misma casa sobrescribe la factura con datos mas recientes', async () => {
+        await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
+
+        const { token: tokenNuevo } = await registrar('nuevo', DIRECCION)
+        await api().post('/sync/Facturas').set(bearer(tokenNuevo))
+            .send({ tipoFactura: [{ ...factura('Gas'), empresa: 'Dato erroneo', timestamp: new Date().toISOString() }] })
+
+        expect((await casa()).tipoFactura[0]!.empresa).toBe('Dato erroneo')
     })
 })

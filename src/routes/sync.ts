@@ -66,7 +66,12 @@ syncRouter.get('/last-sync', authToken, validateDoc, async (req: DocRequest, res
 //     }
 // })
 
-const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, syncedCount: { value: number }, propiedadUnica: String) => {
+// const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, syncedCount: { value: number }, propiedadUnica: String) => {
+// (2026-12-06) Nuevo parametro `camposDelServidor`: campos que se conservan del item de la BD
+// al sobrescribirlo. Hace falta en Facturas, donde se compara por "tipo": el _id lo genera
+// Mongo (y los recibos lo referencian en tipoFacturaId) y lastSyncedTimestamp lo pone el
+// servidor, asi que una actualizacion del cliente no debe cambiar ninguno de los dos.
+const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, syncedCount: { value: number }, propiedadUnica: String, camposDelServidor: string[] = []) => {
     // Propiedad unica como su nombre lo indica es la propiedad de el Sub-esquema o Documento
     // Por la cual voy a comparar si ya existe o no
     logger.trace("syncCollection", `Entro a syncCollection dbCollection: ${dbCollection} | ${dbCollection.length}, incomingData: ${incomingData} | ${incomingData?.length}, syncedCount: ${syncedCount.value}`)
@@ -89,8 +94,14 @@ const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, sy
             const incomingTimestamp = new Date(incomingItem.timestamp)
             // Si la fecha de el Item en la Peticion es Mayor (Mas Reciente), Sobre-escribo ese Item
             // Con los nuevos datos, Luego actualizo el contador de Items Sincronizados.
-            if (incomingTimestamp > dbTimestamp) {
-                dbCollection[dbItemIndex] = incomingItem
+            // (2026-12-06) Si el item de la BD no tiene un timestamp valido (facturas guardadas
+            // antes de que TipoFactura tuviera ese campo), gana el entrante.
+            // if (incomingTimestamp > dbTimestamp) {
+            //     dbCollection[dbItemIndex] = incomingItem
+            if (Number.isNaN(dbTimestamp.getTime()) || incomingTimestamp > dbTimestamp) {
+                const dbItem = dbCollection[dbItemIndex]
+                const conservados = Object.fromEntries(camposDelServidor.map(campo => [campo, dbItem[campo]]))
+                dbCollection[dbItemIndex] = { ...incomingItem, ...conservados }
                 syncedCount.value++
             }
         // En caso de que el Item en la Peticion no este en la BD 
@@ -255,7 +266,9 @@ syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validat
         // (2026-12-06) El lastSyncedTimestamp de cada factura lo genera el servidor (en /Recibos):
         // se descarta el que venga del cliente.
         const facturasEntrantes = tipoFactura.map(({ lastSyncedTimestamp: _ignorado, ...factura }) => factura)
-        house.tipoFactura = syncCollection(house.tipoFactura, facturasEntrantes, syncedCount, "tipo")
+        // (2026-12-06) TipoFactura ya tiene timestamp: una factura existente se actualiza si el
+        // entrante es mas reciente, conservando su _id y su lastSyncedTimestamp.
+        house.tipoFactura = syncCollection(house.tipoFactura, facturasEntrantes, syncedCount, "tipo", ["_id", "lastSyncedTimestamp"])
         // Actualizando las fechas de Sync
         house.lastSyncedTimestamp = new Date() // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
         user.lastSyncedTimestamp = lastSyncedTimestamp ? new Date(lastSyncedTimestamp) : null // Se supone que mongo podria parsear el String Formato Date ISO con el setter \(シ)/

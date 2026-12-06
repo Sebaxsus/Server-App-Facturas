@@ -85,6 +85,11 @@ const TipoFacturaSchema = new Schema<TipoFactura>({
     paginaDePago: { type: String, required: true },
     fechaDeLlegada: { type: String, required: true }, // Fecha en String Formato Date ISO
     bimestral: { type: Boolean, required: true },
+    // (2026-12-06) Fecha ISO de la ultima modificacion en el cliente, igual que en ahorros y
+    // recibos: syncCollection la usa para decidir si una factura existente se actualiza.
+    // No es `required` en el schema porque las facturas guardadas antes no lo tienen (y
+    // house.save() valida todos los sub-documentos); la validacion de body si lo exige.
+    timestamp: { type: String, default: null },
     lastSyncedTimestamp: {
         type: Schema.Types.Date,
         set: (value: string | Date | null | undefined) => {

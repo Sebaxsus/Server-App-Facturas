@@ -19,6 +19,7 @@ const factura = (tipo: string) => ({
     paginaDePago: `http://pago${tipo.toLowerCase()}.com`,
     fechaDeLlegada: '2025-08-15T00:00:00',
     bimestral: false,
+    timestamp: "2025-08-01T00:00:00.000Z",
 })
 
 const recibo = (_id: string, tipoFacturaId: string, comprobanteId = 'id-de-cdn') => ({
