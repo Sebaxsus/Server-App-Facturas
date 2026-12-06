@@ -24,6 +24,13 @@
 > **Actualizado 2026-09-25 (2)**: se separó el almacenamiento de archivos de Mongo — nuevo
 > gateway `/cdn` (reverse proxy hacia un servicio interno de archivos, `src/fileServer/`) y
 > rename de `Recibo.comprobante` a `comprobanteId`. Ver sección 3 y `Doc/TODO.md`.
+>
+> **Actualizado 2026-12-06**: se retomó el proyecto con un plan de desarrollo por fases (ver
+> `Doc/TODO.md`, sección "Hallazgos de la revisión del 2026-12-06"). Fase 0: se cerró el trabajo
+> que había quedado a medias en `/sync/Recibos` para aceptar recibos de Arriendo (respondía
+> `500`) y se corrigió la validación de `direccion` en `/auth/register`. Decisiones tomadas:
+> Vitest (no Jest) para testing, `lastSyncedTimestamp` de `House` y sus sub-documentos lo genera
+> siempre el servidor, y el código comentado se conserva como historial.
 
 ## 1. Arquitectura
 
@@ -182,9 +189,10 @@ del 2026-09-04". Resumen por archivo:
   plano** tanto en registro como en login; `JWT_SECRET` logueado al arrancar el módulo — **nota
   2026-09-25**: ambos migrados a `logger.debug()`, ya no aparecen en consola en arranque normal,
   pero siguen en texto plano en `logs/app.log` — el pendiente de eliminarlos del todo sigue
-  abierto. Además, `direccion.toLowerCase()` se ejecuta antes de validar que `direccion` exista en
+  abierto. ~~Además, `direccion.toLowerCase()` se ejecuta antes de validar que `direccion` exista en
   el body (si viene `undefined`, lanza una excepción no controlada específicamente, cae al
-  `catch` genérico de `500` en vez de dar un `400` claro).
+  `catch` genérico de `500` en vez de dar un `400` claro)~~ — **resuelto 2026-12-06**: ahora se
+  valida primero y se responde `400`.
 - **`src/middleware/documentValidation.ts`**: hace dos queries separadas a `User.findById` por
   request (una para resolver `houseId`, otra más adelante para validar existencia) — redundante
   pero funcional; contiene un bloque grande de código comentado que inyectaba `req.userData` y

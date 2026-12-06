@@ -62,8 +62,9 @@
 - [ ] `auth.ts`: quitar el `console.log` que imprime `JWT_SECRET` al arrancar el módulo.
       (Nota 2026-09-25: mismo caso, migrado a `logger.debug()`, sigue en texto plano en el
       archivo de log.)
-- [ ] `auth.ts`: validar que `direccion` exista en el body **antes** de llamar
+- [x] `auth.ts`: validar que `direccion` exista en el body **antes** de llamar
       `direccion.toLowerCase()`, para devolver un `400` claro en vez de caer al `catch` genérico.
+      (Resuelto 2026-12-06.)
 - [ ] `authMiddleware.ts` / `auth.ts` / `server.ts`: reemplazar el fallback hardcodeado de
       `JWT_SECRET` (`"putoDotEnv&PutoTS"`, repetido en los tres archivos) por un valor generado o
       por hacer que el servidor falle explícitamente si la env var no carga.
@@ -177,3 +178,70 @@
       (hoy `window.fsUtils.selectFile()` solo devuelve la ruta, no el contenido), armar un
       `multipart/form-data` contra `POST /cdn` con el `Authorization: Bearer` ya existente, y usar
       el `id` de la respuesta como `comprobanteId` al sincronizar.
+## Hallazgos de la revisión del 2026-12-06
+
+> Retoma del proyecto tras la pausa. Se armó un plan de desarrollo por fases a partir de los
+> pendientes de este archivo. Decisiones del autor en esta sesión:
+>
+> - Testing con **Vitest** en vez de Jest (el proyecto es ESM puro y Vitest no necesita
+>   configuración extra para ESM + TypeScript). Reemplaza la elección de `Jest` del TODO original.
+> - `lastSyncedTimestamp` de `House` y de sus sub-documentos (`tipoFactura[]`) lo genera
+>   **siempre el servidor**. Resuelve la duda del ítem "decidir y unificar quién genera
+>   `tipoFactura[].lastSyncedTimestamp`" de la revisión del 2026-09-04 (falta implementarlo,
+>   fase 3).
+> - El código comentado (diseños abandonados) **se conserva** como historial visual. El ítem de
+>   limpieza de la revisión del 2026-09-04 queda descartado por decisión del autor.
+
+### Fase 0 — Cerrar el trabajo sin commitear
+
+- [x] `sync.ts` `/sync/Recibos`: con `tipo: "Arriendo"` respondía `500`, porque `FacturaIndex`
+      quedaba en `-1` y se intentaba actualizar `house.tipoFactura[-1].lastSyncedTimestamp`.
+      Ahora la búsqueda y la actualización de `tipoFactura` solo pasan con `tipo: "Facturas"`.
+- [x] `sync.ts` `/sync/Recibos`: validar que `tipo` sea `"Facturas"` o `"Arriendo"` (`400` si
+      no) — antes un `tipo` inválido o ausente escribía en `house["recibosundefined"]`. Validar
+      también que `recibos` sea un array (`recibos.map()` en la respuesta fallaba si no lo era).
+- [x] `sync.ts` `/sync/Arriendo`: los dos `console.log` agregados durante el debug pasaron a
+      `logger.trace()` (y ya no se loguea `req.body` completo).
+- [x] `auth.ts` `/auth/register`: quitar `req.body` del log de registro (lo agregaba dos veces,
+      junto con el password).
+
+### Fase 1 — Arranque y seguridad
+
+- [ ] Archivo bootstrap que ejecute `dotenv.config()` y luego `await import()` del servidor
+      (causa raíz del `JWT_SECRET` hardcodeado, ver revisión del 2026-09-04).
+- [ ] El servidor no arranca si falta `JWT_SECRET` (quitar el fallback de los tres archivos).
+- [ ] Usar `MONGO_URI` en `mongoose.connect()`.
+- [ ] Eliminar los logs de password, JWT y `JWT_SECRET` (también del archivo `logs/app.log`).
+- [ ] Revisar los scripts `dev`/`dev:log` (`--esm` no es un flag real de `ts-node-dev`).
+- [ ] Corregir `Test/API.http` (tokens reales, `Basic` → `Bearer`, campo `valor` en Arriendo).
+
+### Fase 2 — Testing (Vitest + `mongodb-memory-server`)
+
+- [ ] Instalar Vitest, `mongodb-memory-server` y `supertest`; agregar el script `npm test`.
+- [ ] Separar la creación de la app Express del `listen()` para poder testearla sin levantar el
+      servidor.
+- [ ] Tests de integración de `/auth/*` y `/sync/*` con el comportamiento actual.
+
+### Fase 3 — Consistencia de sync
+
+- [ ] Middleware de validación de body para `/sync/Facturas` y `/sync/Recibos`.
+- [ ] `/sync/Recibos`: validar que todos los recibos del batch tengan el mismo `tipoFacturaId`.
+- [ ] `tipoFactura[].lastSyncedTimestamp` generado siempre por el servidor (decisión de arriba).
+- [ ] Unificar la respuesta de `/sync/Arriendo` (`200` vs. `201`).
+- [ ] `documentValidation.ts`: una sola query a `User.findById`.
+
+### Fase 4 — Features
+
+- [ ] Campo `REFERENCIA` / cuenta contrato en `TipoFactura` (coordinar con el cliente).
+- [ ] Endpoint de actualización de usuario (password, dirección, username).
+- [ ] Rate limiting en `/auth/*`.
+- [ ] (Opcional) Revocación de refresh tokens / logout.
+
+### Fase 5 — Red local
+
+- [ ] Bonjour/mDNS (ver el esbozo del 2026-09-17 en la sección de TODOs originales).
+
+### Fase 6 — Limpieza
+
+- [ ] Montar o eliminar `src/routes/ping.ts`.
+- [ ] Carpetas vacías en `src/models/` (`Mongo`, `Redis`, `Sql`).

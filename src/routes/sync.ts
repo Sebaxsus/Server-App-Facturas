@@ -288,12 +288,20 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
 
         // TODO: Migrarlo a un Middle que verifique el cuerpo de la Peticion (Request)
 
-        if (!recibos) {
+        if (!recibos || !Array.isArray(recibos)) {
             return res.status(400).json({
                 message: "Verifique el cuerpo de la Peticion!, Faltan propiedades/Parametros!"
             })
         }
-        
+
+        // El tipo arma el nombre de la coleccion (recibos${tipo}), si no se valida
+        // se podria escribir en un campo inventado como "recibosundefined".
+        if (tipo !== "Facturas" && tipo !== "Arriendo") {
+            return res.status(400).json({
+                message: 'El campo tipo debe ser "Facturas" o "Arriendo".'
+            })
+        }
+
         if (!userId) {
             return res.status(401).json({ message: 'Usuario no autenticado.' })
         }
@@ -319,17 +327,27 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
             })
         }
         
-        if (!house.tipoFactura) {
-            return res.status(404).json({
-                message: "No hay ningun tipo de factura en la Base de Datos!."
-            })
-        }
-        const FacturaIndex = house.tipoFactura.findIndex(factura => factura._id.toString() === recibos[0]?.tipoFacturaId)
-        logger.trace("sync/Recibos", "FacturaIndex: ", FacturaIndex)
-        if (!house.tipoFactura[FacturaIndex]) {
-            return res.status(400).json({
-                message: "No se encontro ese tipo de Factura en la Base de Datos!."
-            })
+        // Los recibos de Arriendo no pertenecen a ningun tipo de Factura, asi que solo
+        // los recibos de Facturas necesitan buscar su tipoFactura (FacturaIndex queda en -1 para Arriendo).
+        let FacturaIndex = -1
+        let factura: (typeof house.tipoFactura)[number] | undefined = undefined
+        if (tipo === "Facturas") {
+            if (!house.tipoFactura) {
+                return res.status(404).json({
+                    message: "No hay ningun tipo de factura en la Base de Datos!."
+                })
+            }
+
+            FacturaIndex = house.tipoFactura.findIndex(factura => factura._id.toString() === recibos[0]?.tipoFacturaId)
+            logger.trace("sync/Recibos", "FacturaIndex: ", FacturaIndex)
+
+            // Verificando que exista el tipo de factura en la lista de Facturas.
+            factura = house.tipoFactura[FacturaIndex]
+            if (!factura) {
+                return res.status(400).json({
+                    message: "No se encontro ese tipo de Factura en la Base de Datos!."
+                })
+            }
         }
 
         const TODAY = new Date() // En caso de que no halla timeStamp desde el cliente
@@ -340,7 +358,12 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
         // El server siempre deberia ser el que crea la fecha de lastSyncTimestamp. (Esto confunde muchoo aaaaaaaaaaaa 😠)
         
         house[`recibos${tipo}`] = syncCollection(house[`recibos${tipo}`], recibos, syncedCount, "_id")
-        house.tipoFactura[FacturaIndex].lastSyncedTimestamp = lastSyncedTimestamp === undefined ? TODAY : new Date(lastSyncedTimestamp)
+
+        // Esta modificacion en tipoFactura es condicional dependiendo del tipo declarado en la peticion,
+        // Arriendo no tiene tipoFactura asociado (antes reventaba con FacturaIndex = -1).
+        if (factura) {
+            factura.lastSyncedTimestamp =lastSyncedTimestamp === undefined ? TODAY : new Date(lastSyncedTimestamp)
+        }
         house.lastSyncedTimestamp = TODAY // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
         user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp)
 
@@ -372,6 +395,8 @@ syncRouter.post('/Arriendo', authToken, validateDoc, async (req: SyncRequest<{ a
         const userId = req.user?.userId
         const houseId = req.user?.houseId
         const syncedCount = { value: 0 }
+
+        logger.trace("sync/Arriendo", "Objeto arriendo en sync/Arriendo: ", arriendo)
 
         if (!arriendo) {
             return res.status(400).json({
@@ -410,6 +435,8 @@ syncRouter.post('/Arriendo', authToken, validateDoc, async (req: SyncRequest<{ a
         house.lastSyncedTimestamp = new Date() // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
         user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp)
         
+        logger.trace("sync/Arriendo", "Objeto house.arriendo pre-save: ", house.arriendo)
+
         await house.save()
         await user.save()
 

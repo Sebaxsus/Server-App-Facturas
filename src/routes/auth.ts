@@ -22,13 +22,15 @@ if (!JWT_SECRET) {
 authRouter.post('/register', async (req: Request, res: Response) => {
     try {
         const { username, password } = req.body
-        const direccion = req.body.direccion.toLowerCase()
+        let direccion:string = req.body.direccion
 
         logger.debug("auth/register", "Registro de usuario: ", username, direccion, password)
 
         if (!username || !password || !direccion) {
             return res.status(400).json({ message: 'Username, password y direccion son requeridos' })
         }
+
+        direccion = direccion.toLowerCase()
 
         const existingUser = await User.findOne({ username })
         if (existingUser) {

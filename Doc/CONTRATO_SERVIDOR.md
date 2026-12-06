@@ -239,12 +239,17 @@ favor de rutas específicas por tipo de dato).
 - Body: `{ recibos: Recibo[], tipo: "Arriendo" | "Facturas", lastSyncedTimestamp? }`.
 - El parámetro `tipo` selecciona dinámicamente la colección destino: `house.recibosArriendo` o
   `house.recibosFacturas` (acceso vía `house[\`recibos${tipo}\`]`).
-- Si `tipo !== "Arriendo"`: busca la `Factura` relacionada usando **solo el primer elemento del
+- **Nuevo 2026-12-06**: `recibos` tiene que ser un array y `tipo` tiene que ser exactamente
+  `"Facturas"` o `"Arriendo"`; si no → `400`. Antes cualquier valor de `tipo` (incluso
+  `undefined`) armaba un nombre de campo inventado (`house["recibosundefined"]`).
+- **Corregido 2026-12-06**: con `tipo: "Arriendo"` ya no se busca ni se toca ningún
+  `tipoFactura` (antes respondía `500` porque intentaba actualizar `tipoFactura[-1]`).
+- Si `tipo === "Facturas"`: busca la `Factura` relacionada usando **solo el primer elemento del
   batch** (`recibos[0]?.tipoFacturaId`) — asume que todos los recibos del array pertenecen a la
   misma factura, sin validarlo explícitamente. Si no la encuentra → `400` "No se encontro ese
   tipo de Factura en la Base de Datos!.".
 - Aplica `syncCollection(house[\`recibos${tipo}\`], recibos, syncedCount, "_id")`.
-- Actualiza `house.tipoFactura[i].lastSyncedTimestamp` con la fecha del **cliente** si viene, o
+- Solo con `tipo: "Facturas"`: actualiza `house.tipoFactura[i].lastSyncedTimestamp` con la fecha del **cliente** si viene, o
   la del servidor si no — a diferencia del resto de campos `lastSyncedTimestamp` de `House`, que
   siempre usan la fecha del servidor (inconsistencia documentada por el propio autor en un
   comentario del código, ver `Doc/ESTADO_ACTUAL.md`).
