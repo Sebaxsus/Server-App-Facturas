@@ -89,6 +89,7 @@ Content-Type: application/json
 }
 
 ### Probando la ruta Facturas
+# @name facturas
 POST {{baseUrl}}/sync/Facturas
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -122,7 +123,8 @@ Content-Type: application/json
     ]
 }
 
-### Probando el Filtro de datos repetidos
+### Probando el conflicto: reenviar facturas que ya existen SIN su _id responde 409
+# (desde la fase 3.5, 2026-12-06) y no se guarda nada del lote, ni siquiera "Internet" que es nueva.
 POST {{baseUrl}}/sync/Facturas
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -160,6 +162,26 @@ Content-Type: application/json
             "fechaDeLlegada": "2025-08-15T00:00:00",
             "bimestral": false,
             "timestamp": "2025-08-01T00:00:00.000Z"
+        }
+    ]
+}
+
+### Actualizando una factura existente: se manda con su _id y un timestamp mas reciente
+# El _id sale de la respuesta del request "facturas" de arriba (o de GET /sync/Facturas)
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "tipoFactura": [
+        {
+            "_id": "{{facturas.response.body.$.ids[0][1]}}",
+            "tipo": "Gas",
+            "empresa": "Vanti",
+            "paginaDePago": "http://pagogas.com",
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-09-01T00:00:00.000Z"
         }
     ]
 }

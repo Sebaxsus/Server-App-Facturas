@@ -160,8 +160,10 @@ describe('POST /sync/Facturas', () => {
     })
 
     it('no duplica una factura con el mismo tipo', async () => {
-        await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura('Gas')] })
-        await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura('Gas'), factura('Luz')] })
+        const primera = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura('Gas')] })
+        const gas = primera.body.ids[0][1]
+        // Desde la fase 3.5 la factura existente se reenvia con su _id (sin _id seria un 409)
+        await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [{ ...factura('Gas'), _id: gas }, factura('Luz')] })
 
         expect((await casa()).tipoFactura.map(f => f.tipo)).toEqual(['Gas', 'Luz'])
     })

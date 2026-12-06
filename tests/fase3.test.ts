@@ -141,9 +141,10 @@ describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
     const MAS_NUEVO = '2025-09-01T00:00:00.000Z'
     const MAS_VIEJO = '2025-07-01T00:00:00.000Z'
 
+    // Desde la fase 3.5 (opcion 2) para actualizar una factura hay que mandar su _id
     it('una factura con timestamp mas reciente actualiza la guardada', async () => {
-        await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
-        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_NUEVO }] })
+        const [gas] = await crearFacturas('Gas')
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas, empresa: 'Vanti', timestamp: MAS_NUEVO }] })
 
         expect(res.status).toBe(200)
         expect(res.body.syncedCount).toBe(1)
@@ -151,8 +152,8 @@ describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
     })
 
     it('una factura con timestamp mas viejo se ignora', async () => {
-        await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
-        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_VIEJO }] })
+        const [gas] = await crearFacturas('Gas')
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas, empresa: 'Vanti', timestamp: MAS_VIEJO }] })
 
         expect(res.body.syncedCount).toBe(0)
         expect((await casa()).tipoFactura[0]!.empresa).toBe('Empresa Gas')
@@ -163,7 +164,7 @@ describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
         await post('/sync/Recibos', { tipo: 'Facturas', recibos: [recibo('r1', gas!)] })
         const syncAntes = (await casa()).tipoFactura[0]!.lastSyncedTimestamp
 
-        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_NUEVO }] })
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas, empresa: 'Vanti', timestamp: MAS_NUEVO }] })
 
         const actualizada = (await casa()).tipoFactura[0]!
         expect(actualizada._id.toString()).toBe(gas)
@@ -175,8 +176,9 @@ describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
         const house = await casa()
         house.tipoFactura.push({ ...factura('Gas'), timestamp: null } as never)
         await house.save()
+        const gas = (await casa()).tipoFactura[0]!._id.toString()
 
-        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Vanti', timestamp: MAS_VIEJO }] })
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas, empresa: 'Vanti', timestamp: MAS_VIEJO }] })
 
         expect(res.body.syncedCount).toBe(1)
         expect((await casa()).tipoFactura[0]!.empresa).toBe('Vanti')
@@ -189,18 +191,77 @@ describe('POST /sync/Facturas — timestamp (2026-12-06)', () => {
         expect(res.status).toBe(400)
         expect(res.body.errors).toEqual(['tipoFactura[0].timestamp: es obligatorio y debe ser una fecha valida (ISO)'])
     })
+})
 
-    // Riesgo conocido (documentado en Doc/CONTRATO_SERVIDOR.md): last-write-wins por timestamp
-    // no sabe si los datos son correctos. Un usuario nuevo de la misma casa que crea localmente
-    // una factura con el mismo tipo tiene un timestamp mas reciente y sobrescribe la de la casa.
-    // Este test documenta el comportamiento actual, no el deseado.
-    it('RIESGO: un usuario nuevo de la misma casa sobrescribe la factura con datos mas recientes', async () => {
-        await post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
+// Fase 3.5, opcion 2 (2026-12-06): solo puede sobrescribir una factura quien ya conoce su _id.
+// Si hay cualquier conflicto se rechaza el lote completo con 409.
+describe('POST /sync/Facturas — conflictos (exigir _id)', () => {
+    const AHORA = () => new Date().toISOString()
 
+    it('PROTEGIDO: un usuario nuevo de la casa ya no puede sobrescribir una factura existente', async () => {
+        await crearFacturas('Gas')
         const { token: tokenNuevo } = await registrar('nuevo', DIRECCION)
-        await api().post('/sync/Facturas').set(bearer(tokenNuevo))
-            .send({ tipoFactura: [{ ...factura('Gas'), empresa: 'Dato erroneo', timestamp: new Date().toISOString() }] })
 
-        expect((await casa()).tipoFactura[0]!.empresa).toBe('Dato erroneo')
+        const res = await api().post('/sync/Facturas').set(bearer(tokenNuevo))
+            .send({ tipoFactura: [{ ...factura('Gas'), empresa: 'Dato erroneo', timestamp: AHORA() }] })
+
+        expect(res.status).toBe(409)
+        expect(res.body.code).toBe('CONFLICTO_FACTURAS')
+        expect(res.body.conflictos).toEqual([
+            { tipo: 'Gas', motivo: 'SIN_ID', servidor: expect.objectContaining({ tipo: 'Gas', empresa: 'Empresa Gas' }) },
+        ])
+        expect((await casa()).tipoFactura[0]!.empresa).toBe('Empresa Gas')
+    })
+
+    it('despues de descargar la factura (GET) el usuario nuevo si puede actualizarla con su _id', async () => {
+        await crearFacturas('Gas')
+        const { token: tokenNuevo } = await registrar('nuevo', DIRECCION)
+        const [gas] = (await api().get('/sync/Facturas').set(bearer(tokenNuevo))).body.tipoFactura
+
+        const res = await api().post('/sync/Facturas').set(bearer(tokenNuevo))
+            .send({ tipoFactura: [{ ...factura('Gas'), _id: gas._id, empresa: 'Vanti', timestamp: AHORA() }] })
+
+        expect(res.status).toBe(200)
+        expect((await casa()).tipoFactura[0]!.empresa).toBe('Vanti')
+    })
+
+    it('responde 409 ID_NO_COINCIDE si el _id no es el de la factura de ese tipo', async () => {
+        const [, luz] = await crearFacturas('Gas', 'Luz')
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: luz, timestamp: AHORA() }] })
+
+        expect(res.status).toBe(409)
+        expect(res.body.conflictos).toEqual([
+            { tipo: 'Gas', motivo: 'ID_NO_COINCIDE', servidor: expect.objectContaining({ tipo: 'Gas' }) },
+        ])
+    })
+
+    it('responde 409 ID_NO_COINCIDE si trae _id pero ese tipo no existe en la casa', async () => {
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: '000000000000000000000000' }] })
+
+        expect(res.status).toBe(409)
+        expect(res.body.conflictos).toEqual([{ tipo: 'Gas', motivo: 'ID_NO_COINCIDE', servidor: null }])
+        expect((await casa()).tipoFactura).toHaveLength(0)
+    })
+
+    it('un conflicto rechaza el lote completo: tampoco se guardan las facturas sin conflicto', async () => {
+        await crearFacturas('Gas')
+        const res = await post('/sync/Facturas', { tipoFactura: [factura('Luz'), { ...factura('Gas'), timestamp: AHORA() }] })
+
+        expect(res.status).toBe(409)
+        expect((await casa()).tipoFactura.map(f => f.tipo)).toEqual(['Gas'])
+    })
+
+    it.each([null, '', 'null'])('_id %j cuenta como factura nueva (convencion del cliente)', async (_id) => {
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id }] })
+
+        expect(res.status).toBe(200)
+        expect((await casa()).tipoFactura).toHaveLength(1)
+    })
+
+    it('responde 400 si _id no es texto', async () => {
+        const res = await post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: 123 }] })
+
+        expect(res.status).toBe(400)
+        expect(res.body.errors).toEqual(['tipoFactura[0]._id: debe ser texto (el _id que devolvio el servidor) o no enviarse'])
     })
 })

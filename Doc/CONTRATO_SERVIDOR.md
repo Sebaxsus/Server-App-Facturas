@@ -288,8 +288,34 @@ puede guardarla como "hasta aquí estoy al día".
 - Respuesta `200` incluye `ids: [[tipo, _id], ...]` — el mapeo `tipo → ObjectId` que el cliente
   necesita para poder referenciar la factura en `/sync/Recibos` después.
 - Mismo patrón de timestamps que `Ahorros`.
-- **Actualización de facturas (desde 2026-12-06)**: si ya existe una factura con el mismo `tipo`
-  y el `timestamp` entrante es más reciente, se sobrescriben sus datos (`empresa`,
+- **Conflictos — hay que mandar el `_id` para actualizar (desde 2026-12-06, fase 3.5 opción 2)**.
+  Cada factura del body puede traer `_id` (opcional, texto):
+
+  | Factura entrante | En la casa | Resultado |
+  | --- | --- | --- |
+  | Sin `_id` (o `null`, `""`, `"null"`) | No existe ese `tipo` | Se crea (factura nueva, Mongo genera el `_id`). |
+  | Sin `_id` | Ya existe ese `tipo` | **Conflicto `SIN_ID`.** |
+  | Con `_id` | El `_id` es el de la factura de ese `tipo` | Actualización normal por `timestamp` (ver abajo). |
+  | Con `_id` | El `_id` no coincide, o ese `tipo` no existe | **Conflicto `ID_NO_COINCIDE`.** |
+
+  Si hay **cualquier** conflicto se rechaza **el lote completo** (no se guarda ninguna factura,
+  tampoco las que no chocaban) y responde:
+
+  ```json
+  409 {
+    "message": "Hay facturas en conflicto con las del servidor. Descargue las facturas (GET /sync/Facturas) y vuelva a intentar.",
+    "code": "CONFLICTO_FACTURAS",
+    "conflictos": [{ "tipo": "Gas", "motivo": "SIN_ID" | "ID_NO_COINCIDE", "servidor": TipoFactura | null }]
+  }
+  ```
+
+  `servidor` es la versión guardada de esa factura (`null` si el `tipo` no existe), para que el
+  cliente la adopte. El `_id` se obtiene en `ids` al crear la factura o con `GET /sync/Facturas`.
+  Así, alguien que no conoce la versión del servidor (por ejemplo un usuario nuevo de la casa) no
+  puede sobrescribirla solo por tener un `timestamp` más reciente. Los `_id` `null`, `""` y
+  `"null"` cuentan como "sin `_id`" porque el cliente marca así las facturas sin sincronizar.
+- **Actualización de facturas (desde 2026-12-06)**: si ya existe una factura con el mismo `tipo`,
+  el cliente manda su `_id` y el `timestamp` entrante es más reciente, se sobrescriben sus datos (`empresa`,
   `paginaDePago`, `fechaDeLlegada`, `bimestral`, `timestamp`) y cuenta en `syncedCount`. Se
   conservan su **`_id`** (los recibos lo referencian en `tipoFacturaId`) y su
   **`lastSyncedTimestamp`** (lo pone el servidor). Si el entrante es más viejo o igual, se ignora.
@@ -313,8 +339,8 @@ puede guardarla como "hasta aquí estoy al día".
 > **Causa de fondo:** el servidor no tiene ninguna ruta para que el cliente descargue los datos de
 > la casa (el único `GET` es `/sync/last-sync`, que solo devuelve una fecha). Un cliente nuevo no
 > puede partir de lo que ya está en el servidor; solo puede subir lo suyo. **Actualizado
-> 2026-12-06**: ya existen las rutas de descarga (opción 1), pero el servidor todavía no obliga a
-> usarlas: un cliente que sube sin descargar antes sigue pudiendo sobrescribir (opciones 2 y 3).
+> 2026-12-06**: ya existen las rutas de descarga (opción 1) y la opción 2: un cliente que no
+> conoce el `_id` de una factura ya no puede sobrescribirla (`409`). Falta la opción 3.
 >
 > **Opciones para resolverlo** (pendiente de decisión, ver `Doc/TODO.md`):
 >
@@ -326,6 +352,8 @@ puede guardarla como "hasta aquí estoy al día".
 >    el cliente tendría que mandar su `_id` (que solo obtiene después de sincronizarla o
 >    descargarla). Una factura sin `_id` cuyo `tipo` ya existe en la casa respondería `409` en vez
 >    de sobrescribir, y el cliente adoptaría la del servidor. Ataca justo el caso del usuario nuevo.
+>    **Implementada 2026-12-06**: rechaza el lote completo; un `_id` que no coincide también es
+>    `409`. Ver "Conflictos" arriba.
 > 3. **Rechazar clientes desactualizados**: si `user.lastSyncedTimestamp` es anterior a
 >    `house.lastSyncedTimestamp`, responder `409` hasta que el cliente descargue los cambios.
 >    Más general, pero afecta a todas las rutas y depende de la opción 1. El `409` llevaría un

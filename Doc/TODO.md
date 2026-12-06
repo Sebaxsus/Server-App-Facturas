@@ -308,6 +308,15 @@
 - [ ] **Pendiente en el cliente (`Mi_Primer_Electron`)**: agregar `timestamp` al tipo `Factura`
       (`Types/types.js`), actualizarlo cada vez que se edita una factura y mandarlo en
       `/sync/Facturas`. Hasta entonces el servidor responde `400` a todas sus facturas.
+- [ ] **Pendiente en el cliente (`Mi_Primer_Electron`), fase 3.5 opción 2**: mandar el `_id` de
+      la factura al actualizarla (hoy `sincronizacionIncremental.js` no lo incluye) y manejar el
+      `409` con `code: "CONFLICTO_FACTURAS"`: descargar (`GET /sync/Facturas`) o adoptar
+      `conflictos[].servidor` y reintentar.
+- [ ] **Bug en el cliente (`Mi_Primer_Electron`)**: `sincronizacionIncremental.js` (~línea 500) arma
+      las facturas a sincronizar con `Facturas.map(...)` en vez de `filter`, así que las facturas
+      ya sincronizadas se mandan como `undefined` dentro de `tipoFactura`. Antes de la fase 3 el
+      servidor respondía `500`; desde la fase 3 responde `400` ("`tipoFactura[i]`: debe ser un
+      objeto").
 - [ ] **Riesgo señalado por el autor (2026-12-06), falta decidir la solución**: con last-write-wins
       por `timestamp`, una persona que crea una cuenta en una casa que ya existe puede crear
       localmente una factura con el mismo `tipo` y datos erróneos; su `timestamp` es más reciente y
@@ -316,6 +325,8 @@
       `Doc/CONTRATO_SERVIDOR.md` (sección `POST /sync/Facturas`, "Riesgo conocido"): rutas de
       descarga, exigir el `_id` para sobrescribir una factura existente (`409` si no viene), o
       rechazar clientes desactualizados.
+      (2026-12-06: el autor decidió implementar las tres, ver "Fase 3.5". Con las opciones 1 y 2
+      el caso del usuario nuevo ya está cubierto; falta la opción 3.)
 - [x] `lastSyncedTimestamp: null` del cliente se guardaba como `1970-01-01` (`new Date(null)`).
       Corregido 2026-12-06: ahora queda `null`.
 - [x] `Test/API.http`: los ejemplos de facturas no tenían `bimestral` (ahora la validación lo
@@ -341,18 +352,25 @@
   - [x] Tests y contrato. (2026-12-06: `tests/pull.test.ts`, sección "Rutas de descarga" en
         `Doc/CONTRATO_SERVIDOR.md`.)
   - [ ] (Futuro) `?since=<fecha>` para descargar solo lo que cambió.
-- [ ] **2. Exigir el `_id` para sobrescribir una factura existente.** En `/sync/Facturas`, una
+- [x] **2. Exigir el `_id` para sobrescribir una factura existente.** En `/sync/Facturas`, una
       factura sin `_id` cuyo `tipo` ya existe en la casa no sobrescribe: responde `409` con la
       versión del servidor, y el cliente la adopta. Con `_id` (solo lo tiene quien ya sincronizó
       o descargó la factura) se aplica la comparación por `timestamp` de siempre. Ataca justo el
       caso del usuario nuevo.
-  - [ ] Decidir si un `409` rechaza todo el batch (atómico, más simple) o se aplican las
-        facturas sin conflicto y se informan las que chocaron.
-  - [ ] Decidir qué pasa si el `_id` no coincide con la factura de ese `tipo` (`409` o `400`).
-  - [ ] Formato propuesto: `409 { message, conflictos: [{ tipo, servidor: TipoFactura }] }`.
+  - [x] Decidir si un `409` rechaza todo el batch (atómico, más simple) o se aplican las
+        facturas sin conflicto y se informan las que chocaron. (Decidido 2026-12-06: se rechaza
+        el lote completo.)
+  - [x] Decidir qué pasa si el `_id` no coincide con la factura de ese `tipo` (`409` o `400`).
+        (Decidido 2026-12-06: `409`, igual si trae `_id` y ese `tipo` no existe.)
+  - [x] Formato propuesto: `409 { message, conflictos: [{ tipo, servidor: TipoFactura }] }`.
+        (Implementado como `409 { message, code: "CONFLICTO_FACTURAS", conflictos: [{ tipo,
+        motivo: "SIN_ID" | "ID_NO_COINCIDE", servidor }] }`.)
   - [ ] Evaluar si la misma regla aplica a otras colecciones (en ahorros y recibos el `_id` lo
         genera el cliente, así que el choque por "mismo dato, distinto origen" no se da igual).
-  - [ ] Tests y contrato.
+        (2026-12-06: por ahora solo facturas. El arriendo tiene el mismo riesgo — un solo objeto
+        por casa que se sobrescribe completo — y queda para evaluar junto con la opción 3.)
+  - [x] Tests y contrato. (2026-12-06: `tests/fase3.test.ts`, sección "Conflictos" de
+        `POST /sync/Facturas` en `Doc/CONTRATO_SERVIDOR.md`.)
 - [ ] **3. Rechazar clientes desactualizados.** Si el cliente sube cambios sin haber descargado
       los últimos de la casa (su "hasta aquí estoy al día" es anterior a
       `house.lastSyncedTimestamp`), responder `409` en vez de aplicar el push.

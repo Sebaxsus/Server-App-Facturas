@@ -108,6 +108,11 @@ export const facturasValidator: BodyValidator = (body) => {
     checkArray(body, 'tipoFactura', errors, (item, path) => {
         requireStrings(item, ['tipo', 'empresa', 'paginaDePago', 'fechaDeLlegada'], path, errors)
         if (typeof item.bimestral !== 'boolean') errors.push(`${path}.bimestral: es obligatorio y debe ser true o false`)
+        // (2026-12-06) _id opcional: sin _id es una factura nueva; con _id, una actualizacion
+        // (el handler revisa que coincida con la del servidor, si no responde 409)
+        if (item._id !== undefined && item._id !== null && typeof item._id !== 'string') {
+            errors.push(`${path}._id: debe ser texto (el _id que devolvio el servidor) o no enviarse`)
+        }
         // (2026-12-06) Sin timestamp no se puede decidir si la factura entrante es mas reciente
         if (!isValidDate(item.timestamp)) errors.push(`${path}.timestamp: es obligatorio y debe ser una fecha valida (ISO)`)
     })

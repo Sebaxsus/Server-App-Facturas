@@ -214,6 +214,35 @@ syncRouter.post("/Ahorros", authToken, validateBody(ahorrosValidator), validateD
 })
 
 // Ruta de Sync para Guardar una nueva Factura (empresa, sitioDePago, fechaDellegada, etc...)
+// (2026-12-06, fase 3.5 opcion 2) Conflictos de facturas: evita que alguien que no conoce la
+// version del servidor (por ejemplo un usuario nuevo de la casa) la sobrescriba solo por tener
+// un timestamp mas reciente.
+//   - Factura SIN _id: es nueva; si ya existe una con ese tipo en la casa -> conflicto "SIN_ID".
+//   - Factura CON _id: tiene que coincidir con el _id de la factura de ese tipo; si no coincide
+//     o ese tipo no existe en la casa -> conflicto "ID_NO_COINCIDE".
+// `servidor` es la version guardada (null si no hay) para que el cliente pueda adoptarla.
+type ConflictoFactura = { tipo: string, motivo: "SIN_ID" | "ID_NO_COINCIDE", servidor: unknown }
+
+// Sin _id = factura nueva. El cliente marca las facturas sin sincronizar con _id "null" (texto),
+// asi que null, "" y "null" cuentan como "sin _id".
+const tieneId = (factura: { _id?: unknown }): factura is { _id: string } =>
+    typeof factura._id === 'string' && factura._id !== '' && factura._id !== 'null'
+
+const detectarConflictosFacturas = (dbFacturas: any[], entrantes: Partial<TipoFactura>[]): ConflictoFactura[] => {
+    const conflictos: ConflictoFactura[] = []
+    for (const entrante of entrantes) {
+        const guardada = dbFacturas.find(factura => factura.tipo === entrante.tipo)
+        const tipo = entrante.tipo ?? ''
+
+        if (!tieneId(entrante)) {
+            if (guardada) conflictos.push({ tipo, motivo: "SIN_ID", servidor: guardada })
+        } else if (!guardada || guardada._id.toString() !== entrante._id) {
+            conflictos.push({ tipo, motivo: "ID_NO_COINCIDE", servidor: guardada ?? null })
+        }
+    }
+    return conflictos
+}
+
 syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validateDoc, async (req: SyncRequest<{ tipoFactura: TipoFactura[] }>, res: Response) => {
     logger.debug("sync/Facturas", "Entro a Facturas(Tipo):")
     try {
@@ -261,11 +290,26 @@ syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validat
             })
         }
 
+        // (2026-12-06, fase 3.5 opcion 2) Solo puede sobrescribir una factura quien ya la conoce
+        // (tiene su _id). Si hay cualquier conflicto se rechaza el lote completo y no se guarda nada.
+        const conflictos = detectarConflictosFacturas(house.tipoFactura, tipoFactura)
+        if (conflictos.length > 0) {
+            return res.status(409).json({
+                message: "Hay facturas en conflicto con las del servidor. Descargue las facturas (GET /sync/Facturas) y vuelva a intentar.",
+                code: "CONFLICTO_FACTURAS",
+                conflictos
+            })
+        }
+
         // Filtrando los datos que ya estan guardados de los que no y persistiendolos en la BD
         // house.tipoFactura = syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")
         // (2026-12-06) El lastSyncedTimestamp de cada factura lo genera el servidor (en /Recibos):
         // se descarta el que venga del cliente.
-        const facturasEntrantes = tipoFactura.map(({ lastSyncedTimestamp: _ignorado, ...factura }) => factura)
+        // const facturasEntrantes = tipoFactura.map(({ lastSyncedTimestamp: _ignorado, ...factura }) => factura)
+        // (2026-12-06) Tambien se quita un _id "vacio" (null, "", "null"): Mongoose no puede
+        // convertir "null" a ObjectId y las facturas nuevas reciben su _id de Mongo.
+        const facturasEntrantes = tipoFactura.map(({ lastSyncedTimestamp: _ignorado, _id, ...factura }) =>
+            tieneId({ _id }) ? { ...factura, _id } : factura)
         // (2026-12-06) TipoFactura ya tiene timestamp: una factura existente se actualiza si el
         // entrante es mas reciente, conservando su _id y su lastSyncedTimestamp.
         house.tipoFactura = syncCollection(house.tipoFactura, facturasEntrantes, syncedCount, "tipo", ["_id", "lastSyncedTimestamp"])

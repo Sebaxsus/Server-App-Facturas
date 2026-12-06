@@ -57,6 +57,11 @@
 >
 > **Actualizado 2026-12-06 (6)**: fase 3.5, opción 1. Rutas de descarga (pull), un `GET` por
 > colección: `/sync/Ahorros?type=`, `/sync/Facturas`, `/sync/Recibos?tipo=`, `/sync/Arriendo`.
+>
+> **Actualizado 2026-12-06 (7)**: fase 3.5, opción 2. `POST /sync/Facturas` exige el `_id` para
+> sobrescribir una factura existente; si no viene o no coincide, rechaza el lote completo con
+> `409 { code: "CONFLICTO_FACTURAS", conflictos }`. Un usuario nuevo de la casa ya no puede
+> sobrescribir facturas sin haberlas descargado antes. Falta la opción 3.
 
 ## 1. Arquitectura
 
@@ -204,7 +209,8 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   toda la casa. De fondo, no hay ninguna ruta para descargar los datos de la casa. Opciones en
   `Doc/CONTRATO_SERVIDOR.md`. **Sin resolver**; el 2026-12-06 se decidió implementar las tres
   opciones (rutas de descarga, exigir `_id` para sobrescribir, rechazar clientes desactualizados),
-  ver "Fase 3.5" en `Doc/TODO.md`.
+  ver "Fase 3.5" en `Doc/TODO.md`. Opciones 1 y 2 implementadas el 2026-12-06: el caso del usuario
+  nuevo ya está cubierto (`409` si sube una factura existente sin su `_id`); falta la opción 3.
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos
