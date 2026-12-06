@@ -3,8 +3,8 @@
   "scripts": {
     "start": "nodemon dist/server.js",
     "start:log": "nodemon dist/server.js --log",
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts --esm",
-    "dev:log": "ts-node-dev --respawn --transpile-only src/server.ts --esm --log",
+    "dev": "tsx watch src/server.ts",
+    "dev:log": "tsx watch src/server.ts --log",
     "dev:2": "tsc --watch",
     "build": "tsc && node -e \"require('fs').copyFileSync('src/utils/loggerWorker.mjs','dist/utils/loggerWorker.mjs')\""
   },

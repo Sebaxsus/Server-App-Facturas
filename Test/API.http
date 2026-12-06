@@ -1,8 +1,15 @@
-GET http://localhost:3000/sync/last-sync
-Authorization: Basic eyJhbGci000OiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+# Variables (REST Client de VSCode). El token se toma de la respuesta del request
+# "login" de abajo: ejecuta el Login primero y el resto de requests lo usan solo.
+# (2026-12-06) Antes habia tokens JWT reales pegados en cada request.
+@baseUrl = http://localhost:3000
+@token = {{login.response.body.$.token}}
+
+### Ultima fecha de sincronizacion de la casa
+GET {{baseUrl}}/sync/last-sync
+Authorization: Bearer {{token}}
 
 ### Creando un usuario
-POST http://localhost:3000/auth/register
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
@@ -13,7 +20,8 @@ Content-Type: application/json
 
 ### Usando el Login
 
-POST http://localhost:3000/auth/login
+# @name login
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
@@ -23,8 +31,8 @@ Content-Type: application/json
 
 ### Sincronizando Datos sin tener un LastSyncTimestamp
 
-POST http://localhost:3000/sync/Ahorros
-Authorization: Basic eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -52,8 +60,8 @@ Content-Type: application/json
 
 ### Sincronizando Datos con LastSyncTimestamp
 
-POST http://localhost:3000/sync/Ahorros
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -81,8 +89,8 @@ Content-Type: application/json
 }
 
 ### Probando la ruta Facturas
-POST http://localhost:3000/sync/Facturas
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -109,8 +117,8 @@ Content-Type: application/json
 }
 
 ### Probando el Filtro de datos repetidos
-POST http://localhost:3000/sync/Facturas
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -144,22 +152,47 @@ Content-Type: application/json
 
 ### Probando la Ruta de Arriendo sin lastSyncedTimestamp
 
-POST http://localhost:3000/sync/Arriendo
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+# @name arriendo
+POST {{baseUrl}}/sync/Arriendo
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
     "arriendo": {
         "fechaDePago": "2025-09-01T00:00:00",
         "direccion": "Cra73#63-28Sur",
-        "arrendatario": "John Doe"
+        "arrendatario": "John Doe",
+        "valor": 1500000
     }
+}
+
+### Probando la ruta de recibos con tipo Arriendo (no lleva tipoFactura asociado)
+# tipoFacturaId lleva el _id del arriendo (igual que el cliente): ejecuta antes el request
+# de /sync/Arriendo de arriba, que devuelve ese id.
+
+POST {{baseUrl}}/sync/Recibos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "tipo": "Arriendo",
+    "recibos": [
+        {
+            "_id": "arriendo-1",
+            "tipoFacturaId": "{{arriendo.response.body.$.id}}",
+            "fechaDePago": "2025-09-01T00:00:00",
+            "estado": "Pagado",
+            "comprobanteId": "",
+            "timestamp": "2025-09-01T14:30:00.000Z",
+            "syncStatus": "pending"
+        }
+    ]
 }
 
 ### Probando la Ruta de recibos con el tipo de Factura Gas
 
-POST http://localhost:3000/sync/Recibos
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Recibos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -189,8 +222,8 @@ Content-Type: application/json
 # Usar un cliente HTTP que soporte multipart (REST Client de VSCode sí) — reemplazar
 # el path de abajo por un archivo real (jpg/png/webp/pdf, máx 5MB) y el token por uno vigente.
 
-POST http://localhost:3000/cdn
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/cdn
+Authorization: Bearer {{token}}
 Content-Type: multipart/form-data; boundary=----boundary
 
 ------boundary
@@ -202,13 +235,13 @@ Content-Type: application/pdf
 
 ### Descargando un archivo del "CDN" (reemplazar :id por el id devuelto arriba)
 
-GET http://localhost:3000/cdn/id-devuelto-por-el-post-anterior
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+GET {{baseUrl}}/cdn/id-devuelto-por-el-post-anterior
+Authorization: Bearer {{token}}
 
 ### Probando la Respuesta a una Ruta desconocida
 
-GET http://localhost:3000/sasd
+GET {{baseUrl}}/sasd
 
 ### Probando el Ping al Servidor
 
-GET http://localhost:3000/ping
+GET {{baseUrl}}/ping

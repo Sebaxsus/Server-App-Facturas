@@ -1,23 +1,29 @@
-import dotenv from 'dotenv'
+// import dotenv from 'dotenv'
 // Cargando las variables de entorno antes de importar cualquier
 // Dependencia o Modulo,
-// 
+//
 // Ya que asi me aseguro que esten cargadas antes de entrar a cualquier
 // Otra dependencia o Modulo que necesite las ENV
 // Spoiler -> En TS no sirve si no se Transpila el Code en lugar de Compilar
 // a JS 😡
-dotenv.config()
+// dotenv.config()
 
-const PORT = process.env.PORT || 3000
-const MONGO_URI = process.env.MONGO_URI || ""
-const JWT_SECRET = process.env.JWT_SECRET || "putoDotEnv&PutoTS"
+// const PORT = process.env.PORT || 3000
+// const MONGO_URI = process.env.MONGO_URI || ""
+// const JWT_SECRET = process.env.JWT_SECRET || "putoDotEnv&PutoTS"
+
+// if (!JWT_SECRET) {
+//     throw new Error('JWT_SECRET debe ser definida y cargada correctamente como variable de entorno')
+// }
+
+// (2026-12-06) Lo de arriba no funcionaba en ESM: los import estaticos se evaluan antes que
+// este cuerpo, asi que auth.ts y authMiddleware.ts leian JWT_SECRET antes de dotenv.config().
+// Ahora todo lo de entorno vive en src/config/env.ts, que carga el .env y valida JWT_SECRET
+// (el servidor no arranca si falta).
+import { PORT, MONGO_URI, MONGO_DB_NAME } from './config/env.js'
 
 // Constante para escuchar en todas las IPs locales disponibles 0 - 255
 const HOST = "0.0.0.0" //getLocalIPAddress() || all posible hosts
-
-if (!JWT_SECRET) {
-    throw new Error('JWT_SECRET debe ser definida y cargada correctamente como variable de entorno')
-}
 
 import express from "express"
 import { json, type Request, type Response } from "express"
@@ -39,9 +45,10 @@ app.use(json())
 app.use(corsMiddleware())
 
 // Driver a MongoDB
-mongoose.connect('mongodb://localhost/appCuentas')
+// mongoose.connect('mongodb://localhost/appCuentas')
+mongoose.connect(MONGO_URI, { dbName: MONGO_DB_NAME })
 .then(() => {
-    logger.info('MongoDB', 'Conectado a MongoDB')
+    logger.info('MongoDB', `Conectado a MongoDB, base: ${MONGO_DB_NAME}`)
 }).catch(err => {
     logger.critical('MongoDB', 'Error al conectarse con MongoDB, Error:', err)
 })

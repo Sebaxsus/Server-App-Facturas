@@ -39,33 +39,38 @@
 > Detalle completo de cada uno en `Doc/ESTADO_ACTUAL.md`, sección 5. Checklist accionable, sin
 > tocar los ítems previos de este archivo.
 
-- [ ] `server.ts`: `MONGO_URI` se lee de `.env` pero nunca se usa — la conexión a Mongo está
+- [x] `server.ts`: `MONGO_URI` se lee de `.env` pero nunca se usa — la conexión a Mongo está
       hardcodeada a `mongodb://localhost/appCuentas`.
+      (Resuelto 2026-12-06: se usa `MONGO_URI` con `dbName: MONGO_DB_NAME`, default
+      `appCuentas`.)
 - [ ] `server.ts`: eliminar o montar `src/routes/ping.ts` (`pingRouter`) — hoy es código muerto,
       nunca se importa; `server.ts` usa su propia ruta `/ping` inline con otra forma de respuesta.
-- [ ] `authMiddleware.ts`: quitar el `console.log` que imprime el JWT crudo recibido (reactivado
+- [x] `authMiddleware.ts`: quitar el `console.log` que imprime el JWT crudo recibido (reactivado
       en el working tree actual) — riesgo de exponer credenciales en logs.
       (Nota 2026-09-25: migrado a `logger.debug()` — ya no aparece en consola en arranque normal,
       pero sigue quedando en texto plano en `logs/app.log`. El pendiente de eliminarlo sigue
       abierto.)
+      (Resuelto 2026-12-06: se eliminaron los logs del header `Authorization` y del token.)
 - [x] `authMiddleware.ts`: el error `498` devuelve el objeto de error completo de `jsonwebtoken`
       en el body — evaluar si conviene un mensaje genérico en vez de exponer el error interno.
       (Resuelto 2026-09-17: ahora responde un mensaje genérico y solo loguea `err` server-side.)
 - [x] `authMiddleware.ts`: el middleware no valida el esquema del header `Authorization` (acepta
       `Basic`, `Bearer`, o cualquier palabra) — validar que sea `Bearer` explícitamente. (Resuelto
       2026-09-17.)
-- [ ] `auth.ts`: quitar los `console.log` que imprimen el password en texto plano en registro y
+- [x] `auth.ts`: quitar los `console.log` que imprimen el password en texto plano en registro y
       login.
       (Nota 2026-09-25: migrados a `logger.debug()` — ya no aparecen en consola en arranque
       normal, pero siguen en texto plano en `logs/app.log`. El pendiente de eliminarlos del todo
       sigue abierto.)
-- [ ] `auth.ts`: quitar el `console.log` que imprime `JWT_SECRET` al arrancar el módulo.
+      (Resuelto 2026-12-06: ya no se loguea el password.)
+- [x] `auth.ts`: quitar el `console.log` que imprime `JWT_SECRET` al arrancar el módulo.
       (Nota 2026-09-25: mismo caso, migrado a `logger.debug()`, sigue en texto plano en el
       archivo de log.)
+      (Resuelto 2026-12-06: ya no se loguea el secreto.)
 - [x] `auth.ts`: validar que `direccion` exista en el body **antes** de llamar
       `direccion.toLowerCase()`, para devolver un `400` claro en vez de caer al `catch` genérico.
       (Resuelto 2026-12-06.)
-- [ ] `authMiddleware.ts` / `auth.ts` / `server.ts`: reemplazar el fallback hardcodeado de
+- [x] `authMiddleware.ts` / `auth.ts` / `server.ts`: reemplazar el fallback hardcodeado de
       `JWT_SECRET` (`"putoDotEnv&PutoTS"`, repetido en los tres archivos) por un valor generado o
       por hacer que el servidor falle explícitamente si la env var no carga.
       (Causa raíz encontrada 2026-09-25: en ESM real (`tsc` + `node`, lo que usa `npm start`),
@@ -82,6 +87,10 @@
       respeta, por eso el bug no se notaba en `npm run dev` hasta que Node 24 empezó a rechazar
       ese `require()` sobre un archivo que resuelve como ESM por el `"type": "module"` del
       `package.json`.)
+      (Resuelto 2026-12-06: en vez del bootstrap con `import()` dinámico se creó
+      `src/config/env.ts`, que carga el `.env` y es importado por cada módulo que necesita una
+      variable — la dependencia explícita garantiza el orden y también sirve para los tests.
+      `JWT_SECRET` es obligatoria: sin ella el servidor no arranca.)
 - [ ] `documentValidation.ts`: unificar las dos queries separadas a `User.findById` por request
       en una sola.
 - [x] `sync.ts`: corregir el typo "Arreindo" en el mensaje de éxito de `/sync/Recibos` (debería
@@ -100,12 +109,16 @@
       genera lastSyncedTimestamp de House" que se sigue en el resto de rutas).
 - [ ] `sync.ts`: confirmar si la respuesta de `/sync/Arriendo` debe ser `200`/`syncedCount: null`
       o `201`/`syncedCount: 1` (cambiado en el working tree sin commitear) y dejarlo consistente.
-- [ ] `Test/API.http`: corregir el ejemplo de `/sync/last-sync` que usa `Authorization: Basic`
+- [x] `Test/API.http`: corregir el ejemplo de `/sync/last-sync` que usa `Authorization: Basic`
       en vez de `Bearer`.
-- [ ] `Test/API.http`: agregar el campo `valor` (requerido por el schema) al payload de prueba
+      (Resuelto 2026-12-06.)
+- [x] `Test/API.http`: agregar el campo `valor` (requerido por el schema) al payload de prueba
       de `/sync/Arriendo`.
-- [ ] `Test/API.http`: quitar los tokens JWT reales embebidos como ejemplo y reemplazarlos por
+      (Resuelto 2026-12-06.)
+- [x] `Test/API.http`: quitar los tokens JWT reales embebidos como ejemplo y reemplazarlos por
       placeholders.
+      (Resuelto 2026-12-06: el token se toma de la respuesta del login con variables de REST
+      Client.)
 - [ ] Añadir el campo `REFERENCIA` a `TipoFacturaSchema`/`TipoFactura` — pendiente también del
       lado cliente, ver `Doc/CONTRATO_SERVIDOR.md`.
 - [ ] Limpiar bloques de código muerto comentado (diseños abandonados) en
@@ -207,13 +220,20 @@
 
 ### Fase 1 — Arranque y seguridad
 
-- [ ] Archivo bootstrap que ejecute `dotenv.config()` y luego `await import()` del servidor
+- [x] Archivo bootstrap que ejecute `dotenv.config()` y luego `await import()` del servidor
       (causa raíz del `JWT_SECRET` hardcodeado, ver revisión del 2026-09-04).
-- [ ] El servidor no arranca si falta `JWT_SECRET` (quitar el fallback de los tres archivos).
-- [ ] Usar `MONGO_URI` en `mongoose.connect()`.
-- [ ] Eliminar los logs de password, JWT y `JWT_SECRET` (también del archivo `logs/app.log`).
+      (Resuelto 2026-12-06 con `src/config/env.ts` en vez de un bootstrap, ver ítem del
+      2026-09-04.)
+- [x] El servidor no arranca si falta `JWT_SECRET` (quitar el fallback de los tres archivos).
+- [x] Usar `MONGO_URI` en `mongoose.connect()`.
+- [x] Eliminar los logs de password, JWT y `JWT_SECRET` (también del archivo `logs/app.log`).
+      (Los logs viejos en `logs/app.log` / `app.log.old` desaparecen solos con la rotación al
+      arrancar dos veces.)
 - [ ] Revisar los scripts `dev`/`dev:log` (`--esm` no es un flag real de `ts-node-dev`).
-- [ ] Corregir `Test/API.http` (tokens reales, `Basic` → `Bearer`, campo `valor` en Arriendo).
+      (2026-12-06: los scripts ya usan `tsx watch`; se confirmó que `ts-node-dev` fallaba con
+      Node 24 (`Must use import to load ES Module`). Falta instalar `tsx` y desinstalar
+      `ts-node-dev`: `npm uninstall ts-node-dev && npm install -D tsx`.)
+- [x] Corregir `Test/API.http` (tokens reales, `Basic` → `Bearer`, campo `valor` en Arriendo).
 
 ### Fase 2 — Testing (Vitest + `mongodb-memory-server`)
 

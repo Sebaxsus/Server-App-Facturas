@@ -31,6 +31,12 @@
 > `500`) y se corrigió la validación de `direccion` en `/auth/register`. Decisiones tomadas:
 > Vitest (no Jest) para testing, `lastSyncedTimestamp` de `House` y sus sub-documentos lo genera
 > siempre el servidor, y el código comentado se conserva como historial.
+>
+> **Actualizado 2026-12-06 (2)**: fase 1. Las variables de entorno se centralizaron en
+> `src/config/env.ts` (resuelve el `JWT_SECRET` que siempre caía al valor hardcodeado),
+> `JWT_SECRET` pasó a ser obligatoria, Mongo usa `MONGO_URI` + `MONGO_DB_NAME`, se eliminaron los
+> logs con password/token/secreto, `npm run dev` pasó de `ts-node-dev` (no funcionaba con Node 24)
+> a `tsx`, y `Test/API.http` ya no tiene tokens reales.
 
 ## 1. Arquitectura
 
@@ -41,9 +47,9 @@ local-first (`Mi_Primer_Electron`, repo separado).
 
 ### Punto de entrada — `src/server.ts`
 
-Carga `dotenv.config()` antes de cualquier otro import (con un comentario del autor explicando
-que en TS puro sin transpilar esto no funciona igual). Lee `PORT`, `MONGO_URI` y `JWT_SECRET`
-de entorno, arma la app Express (`json()`, `corsMiddleware()`), conecta a Mongo, monta los
+Importa la configuración de `src/config/env.ts` (**desde 2026-12-06**; antes llamaba
+`dotenv.config()` en su propio cuerpo, que en ESM se ejecutaba después de los módulos importados —
+el bloque viejo quedó comentado como historial). Usa `PORT`, `MONGO_URI` y `MONGO_DB_NAME`, arma la app Express (`json()`, `corsMiddleware()`), conecta a Mongo, monta los
 routers `/auth` y `/sync`, expone `GET /ping` inline, y responde `404` genérico para cualquier
 otra ruta.
 
@@ -52,6 +58,8 @@ otra ruta.
 ```
 src/
 ├── server.ts                # Punto de entrada
+├── config/
+│   └── env.ts               # Carga el .env y exporta JWT_SECRET (obligatoria), PORT, MONGO_URI, MONGO_DB_NAME, FILE_SERVER_PORT
 ├── interfaces/
 │   ├── authInterface.ts     # AuthRequest, DocRequest, SyncRequest<T>
 │   └── interfaces.ts        # MovimientoAhorro, Recibo, TipoFactura, Arriendo, UserData, HouseData
@@ -155,32 +163,38 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 
 ## 4. Decisiones de diseño sin resolver
 
-- **`MONGO_URI` declarada pero ignorada**: se lee de env en `server.ts` pero la conexión real
+- ~~**`MONGO_URI` declarada pero ignorada**: se lee de env en `server.ts` pero la conexión real
   usa un string hardcodeado (`mongodb://localhost/appCuentas`). Cualquier valor puesto en
-  `.env` para `MONGO_URI` no tiene efecto hoy.
+  `.env` para `MONGO_URI` no tiene efecto hoy.~~ — **resuelto 2026-12-06**: se usa `MONGO_URI`
+  con `dbName: MONGO_DB_NAME` (default `appCuentas`, para no cambiar de base si la URI no trae
+  el nombre).
 - **Quién genera `lastSyncedTimestamp`**: la regla general es que `house.lastSyncedTimestamp`
   siempre lo pone el servidor y `user.lastSyncedTimestamp` siempre lo manda el cliente — pero en
   `/sync/Recibos`, el campo `tipoFactura[i].lastSyncedTimestamp` a veces toma la fecha del
   cliente si viene en el body. El propio autor deja un comentario reconociendo la confusión:
   *"Esto me pone a pensar que como el server es el 'Indicador de Verdad Absoluta' El server
-  siempre deberia ser el que crea la fecha de lastSyncTimestamp."* Queda sin resolver.
+  siempre deberia ser el que crea la fecha de lastSyncTimestamp."* **Decidido 2026-12-06**: lo
+  genera siempre el servidor; falta implementarlo (fase 3 en `Doc/TODO.md`).
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos
   archivos), el servidor sigue funcionando pero con un secreto público visible en el código
-  fuente.
+  fuente. **Resuelto 2026-12-06**: sin fallback; `src/config/env.ts` hace fallar el arranque si
+  falta.
 
 ## 5. Bugs e inconsistencias conocidas
 
 Cada uno tiene su checkbox correspondiente en `Doc/TODO.md`, sección "Hallazgos de la revisión
 del 2026-09-04". Resumen por archivo:
 
-- **`src/server.ts`**: `MONGO_URI` leída de env pero nunca usada (conexión hardcodeada); ruta
+- **`src/server.ts`**: ~~`MONGO_URI` leída de env pero nunca usada (conexión hardcodeada)~~
+  (resuelto 2026-12-06); ruta
   `/search` comentada, nunca implementada; existe un `pingRouter` en `src/routes/ping.ts` que
   nunca se monta (duplicado con distinta forma de respuesta respecto al `/ping` inline).
 - **`src/middleware/authMiddleware.ts`**: el log que imprime el JWT crudo recibido — **nota
   2026-09-25**: migrado a `logger.debug()`, ya no aparece en consola en arranque normal, pero
-  sigue en texto plano en `logs/app.log` — el pendiente real de eliminarlo sigue abierto. ~~el
+  sigue en texto plano en `logs/app.log` — **resuelto 2026-12-06**: se eliminaron los logs del
+  header y del token. ~~el
   error `498` devuelve el objeto de error completo de `jsonwebtoken` en el body~~ y ~~el
   middleware no valida el esquema del header `Authorization`~~ — **ambos resueltos 2026-09-17**:
   el `498` ahora responde un mensaje genérico (el error real solo se loguea server-side), y el
@@ -188,8 +202,8 @@ del 2026-09-04". Resumen por archivo:
 - **`src/routes/auth.ts`**: log que imprime `username`, `direccion` y **password en texto
   plano** tanto en registro como en login; `JWT_SECRET` logueado al arrancar el módulo — **nota
   2026-09-25**: ambos migrados a `logger.debug()`, ya no aparecen en consola en arranque normal,
-  pero siguen en texto plano en `logs/app.log` — el pendiente de eliminarlos del todo sigue
-  abierto. ~~Además, `direccion.toLowerCase()` se ejecuta antes de validar que `direccion` exista en
+  pero siguen en texto plano en `logs/app.log` — **resuelto 2026-12-06**: se dejó de loguear
+  el password y el secreto. ~~Además, `direccion.toLowerCase()` se ejecuta antes de validar que `direccion` exista en
   el body (si viene `undefined`, lanza una excepción no controlada específicamente, cae al
   `catch` genérico de `500` en vez de dar un `400` claro)~~ — **resuelto 2026-12-06**: ahora se
   valida primero y se responde `400`.
@@ -234,8 +248,10 @@ del 2026-09-04". Resumen por archivo:
 
 - `.env` no está trackeado por git (verificar que siga en `.gitignore` antes de cualquier
   commit futuro); `.env.example` sí está trackeado y solo contiene placeholders
-  (`MONGO_URI`, `JWT_SECRET`, `PORT`).
+  (`MONGO_URI`, `MONGO_DB_NAME`, `JWT_SECRET`, `PORT`, `FILE_SERVER_PORT`).
 - `Test/API.http` contiene tokens JWT reales embebidos como ejemplo de request. No se determinó
   en esta revisión si siguen vigentes (los JWT expiran en 1h, por lo que probablemente ya no lo
   estén) — de todas formas, es una mala práctica dejar tokens reales en un archivo trackeado por
-  git; queda como hallazgo en `Doc/TODO.md`.
+  git; queda como hallazgo en `Doc/TODO.md`. **Resuelto 2026-12-06**: el archivo toma el token
+  de la respuesta del login (variables de REST Client). Los tokens viejos siguen en el historial
+  de git, pero estaban firmados con el secreto hardcodeado y ya vencieron.

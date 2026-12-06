@@ -5,18 +5,21 @@ import { User, type IUser } from "../schemas/Mongo/User.js"
 import { House, type IHouse } from "../schemas/Mongo/House.js"
 import mongoose, { Schema, type Document } from "mongoose"
 import { logger } from "../utils/logger.js"
+import { JWT_SECRET } from "../config/env.js"
 // import { json } from "stream/consumers"
 
 const authRouter = Router()
-const JWT_SECRET = process.env.JWT_SECRET || "putoDotEnv&PutoTS"
+// const JWT_SECRET = process.env.JWT_SECRET || "putoDotEnv&PutoTS"
 const SALT = 10
 const REFRESH_TOKEN_EXPIRES_IN = '7d'
 
-logger.debug("auth", "Secrent en AUTH: ", JWT_SECRET)
+// logger.debug("auth", "Secrent en AUTH: ", JWT_SECRET)
 
-if (!JWT_SECRET) {
-    throw new Error('JWT_SECRET debe ser definida y cargada correctamente como variable de entorno')
-}
+// if (!JWT_SECRET) {
+//     throw new Error('JWT_SECRET debe ser definida y cargada correctamente como variable de entorno')
+// }
+// (2026-12-06) JWT_SECRET ahora sale de src/config/env.ts, que ya valida que exista y hace
+// fallar el arranque si no. Se dejo de loguear el secreto.
 
 // Ruta de registro
 authRouter.post('/register', async (req: Request, res: Response) => {
@@ -24,7 +27,7 @@ authRouter.post('/register', async (req: Request, res: Response) => {
         const { username, password } = req.body
         let direccion:string = req.body.direccion
 
-        logger.debug("auth/register", "Registro de usuario: ", username, direccion, password)
+        logger.debug("auth/register", "Registro de usuario: ", username, direccion)
 
         if (!username || !password || !direccion) {
             return res.status(400).json({ message: 'Username, password y direccion son requeridos' })
@@ -75,7 +78,7 @@ authRouter.post('/register', async (req: Request, res: Response) => {
 
         const user = await newUser.save()
 
-        logger.debug("auth/register", "Se creo el usuario", user)
+        logger.debug("auth/register", "Se creo el usuario", user._id, user.username)
 
         const token = jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: '1h' })
         const refreshToken = jwt.sign({ userId: user._id, type: 'refresh' }, JWT_SECRET, { expiresIn: REFRESH_TOKEN_EXPIRES_IN })
@@ -96,7 +99,7 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     try {
         const { username, password } = req.body
 
-        logger.debug("auth/login", "Login de usuario: ", username, " COntra ", password)
+        logger.debug("auth/login", "Login de usuario: ", username)
 
         if (!username || !password) {
             return res.status(400).json({ message: 'Username y password son requeridos'})

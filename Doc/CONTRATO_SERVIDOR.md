@@ -32,9 +32,11 @@ documento y luego evaluar si el cambio rompe algo del lado del cliente.
 
 - El servidor escucha en `HOST = "0.0.0.0"` (todas las interfaces de red locales), puerto
   `PORT` (variable de entorno, default `3000` si no está definida) — `src/server.ts`.
-- No hay URL de producción ni descubrimiento por nombre de host: la constante `MONGO_URI` se
-  lee de env pero **no se usa** (ver [Estado Actual](./ESTADO_ACTUAL.md)); la conexión a Mongo
-  está hardcodeada. El soporte mDNS/Bonjour para exponer el servidor por nombre en la red local
+- No hay URL de producción ni descubrimiento por nombre de host. **Actualizado 2026-12-06**:
+  la conexión a Mongo ya usa `MONGO_URI` (default `mongodb://localhost:27017`) con la base
+  `MONGO_DB_NAME` (default `appCuentas`, pasada como opción `dbName` de mongoose). Todas las
+  variables de entorno se leen en `src/config/env.ts`; `JWT_SECRET` es obligatoria y el servidor
+  no arranca sin ella (ya no hay secreto de respaldo en el código). El soporte mDNS/Bonjour para exponer el servidor por nombre en la red local
   (`getLocalIPAddress()` en `src/utils/utils.ts`) existe pero no está conectado a nada — sigue
   pendiente en `Doc/TODO.md`.
 - CORS (`src/middleware/cors.ts`): solo acepta los orígenes `http://localhost:5173` y

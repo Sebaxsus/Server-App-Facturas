@@ -8,7 +8,10 @@ import { logger } from "../utils/logger.js"
 // Servicio interno de archivos: sin Mongo, sin logica de negocio, solo bytes en disco.
 // Atado a 127.0.0.1 — nunca expuesto a la red, solo alcanzable desde el Express principal
 // (src/routes/files.ts), que hace de reverse proxy autenticado hacia este servicio.
-export const FILE_SERVER_PORT = Number(process.env.FILE_SERVER_PORT) || 4100
+// (2026-12-06) Antes se leia process.env aqui, pero este modulo se evaluaba antes que el
+// dotenv.config() de server.ts y siempre quedaba en 4100. Ahora sale de src/config/env.ts.
+import { FILE_SERVER_PORT } from "../config/env.js"
+export { FILE_SERVER_PORT }
 
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads')
 const ALLOWED_MIMETYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
