@@ -42,6 +42,13 @@
 > `mongodb-memory-server`, `npm test`). La app Express se separó del arranque (`src/app.ts` vs.
 > `src/server.ts`) y el logger no escribe a disco cuando `NODE_ENV=test`. Los tests encontraron
 > dos bugs nuevos, ver sección 5.
+>
+> **Actualizado 2026-12-06 (4)**: fase 3. Nuevo middleware `validateBody()`
+> (`src/middleware/bodyValidation.ts`) en las cuatro rutas `POST` de `/sync`: un body inválido
+> responde `400 { message, errors }` en vez de `500`. `/sync/Recibos` rechaza batches que mezclan
+> `tipoFacturaId`; los `lastSyncedTimestamp` de `House`, `tipoFactura[]` y `arriendo` los genera
+> siempre el servidor; `/sync/Arriendo` responde `200`; `validateDoc` hace una sola query al
+> usuario. Los tests encontraron que una factura existente nunca se actualiza (sección 5).
 
 ## 1. Arquitectura
 
@@ -71,6 +78,7 @@ src/
 │   └── interfaces.ts        # MovimientoAhorro, Recibo, TipoFactura, Arriendo, UserData, HouseData
 ├── middleware/
 │   ├── authMiddleware.ts    # authToken: valida JWT
+│   ├── bodyValidation.ts    # validateBody: valida el body de las rutas POST de /sync (400 { message, errors })
 │   ├── cors.ts              # corsMiddleware: orígenes permitidos
 │   └── documentValidation.ts # validateDoc: resuelve houseId, valida existencia en BD
 ├── routes/
@@ -164,8 +172,8 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   roles/permisos.
 - Rate limiting / protección contra fuerza bruta en `/auth/login`, `/auth/register` y
   `/auth/refresh`.
-- Middleware dedicado de validación de body para `/sync/Facturas` y `/sync/Recibos` (dos TODOs
-  explícitos en el código, ver sección 5).
+- ~~Middleware dedicado de validación de body para `/sync/Facturas` y `/sync/Recibos`~~ —
+  **resuelto 2026-12-06** (`validateBody()`, para las cuatro rutas `POST` de `/sync`).
 
 ## 4. Decisiones de diseño sin resolver
 
@@ -180,7 +188,7 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   cliente si viene en el body. El propio autor deja un comentario reconociendo la confusión:
   *"Esto me pone a pensar que como el server es el 'Indicador de Verdad Absoluta' El server
   siempre deberia ser el que crea la fecha de lastSyncTimestamp."* **Decidido 2026-12-06**: lo
-  genera siempre el servidor; falta implementarlo (fase 3 en `Doc/TODO.md`).
+  genera siempre el servidor; **implementado 2026-12-06** (también para `arriendo`).
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos
@@ -213,9 +221,9 @@ del 2026-09-04". Resumen por archivo:
   el body (si viene `undefined`, lanza una excepción no controlada específicamente, cae al
   `catch` genérico de `500` en vez de dar un `400` claro)~~ — **resuelto 2026-12-06**: ahora se
   valida primero y se responde `400`.
-- **`src/middleware/documentValidation.ts`**: hace dos queries separadas a `User.findById` por
+- **`src/middleware/documentValidation.ts`**: ~~hace dos queries separadas a `User.findById` por
   request (una para resolver `houseId`, otra más adelante para validar existencia) — redundante
-  pero funcional; contiene un bloque grande de código comentado que inyectaba `req.userData` y
+  pero funcional~~ — **resuelto 2026-12-06**, una sola query; contiene un bloque grande de código comentado que inyectaba `req.userData` y
   `req.houseData` completos, con nota explícita del autor: *"Aumenta complejidad Inutil
   Actualmente 😓 Perdi el tiempo :'("* — intento abandonado deliberadamente.
 - **`src/routes/sync.ts`**:
@@ -223,16 +231,22 @@ del 2026-09-04". Resumen por archivo:
     dejado como código muerto comentado, reemplazado por rutas separadas por colección.
   - ~~El mensaje de éxito de `/sync/Recibos` dice literalmente "Sincronización de Información de
     **Arreindo** completada"~~ — **resuelto 2026-09-17**, ahora varía según `tipo`.
-  - Queda un TODO explícito sin resolver: migrar la validación de body a un middleware dedicado
-    (en `/Facturas` y `/Recibos`). ~~Devolver `savedReciboIds` al cliente~~ — **resuelto
+  - ~~Queda un TODO explícito sin resolver: migrar la validación de body a un middleware dedicado
+    (en `/Facturas` y `/Recibos`)~~ — **resuelto 2026-12-06** (`validateBody()`). ~~Devolver `savedReciboIds` al cliente~~ — **resuelto
     2026-09-17**, la respuesta de `/sync/Recibos` ahora incluye `ids`.
   - `/sync/Recibos` asume que **todos** los recibos del batch pertenecen a la misma factura,
     determinándolo solo a partir de `recibos[0]?.tipoFacturaId`, sin validar el resto del array.
+    **Resuelto 2026-12-06**: `validateBody()` rechaza con `400` un batch que mezcla `tipoFacturaId`.
   - `/sync/Arriendo` no valida `houseId` explícitamente antes de usarlo (a diferencia de las
     otras tres rutas) — funciona porque `validateDoc` ya lo garantiza antes de llegar al
     handler, pero es una inconsistencia de estilo.
-  - En el working tree actual (sin commitear), la respuesta de `/sync/Arriendo` cambió de `200`
-    con `syncedCount: null` a `201` con `syncedCount: 1`.
+  - ~~En el working tree actual (sin commitear), la respuesta de `/sync/Arriendo` cambió de `200`
+    con `syncedCount: null` a `201` con `syncedCount: 1`.~~ — **resuelto 2026-12-06**: `200` con
+    `syncedCount: 1`, como el resto de rutas de sync.
+  - **`/sync/Facturas` nunca actualiza una factura existente** (encontrado por los tests,
+    2026-12-06): `syncCollection` compara `timestamp`, pero `TipoFactura` no tiene ese campo, así
+    que la comparación siempre da `false` y el cambio se ignora sin error. Falta decidir cómo
+    versionar las facturas.
 - **`src/interfaces/authInterface.ts`** y **`src/interfaces/interfaces.ts`**: bloques de código
   muerto comentado con diseños descartados — interfaces `userData`/`houseData` completas (mismo
   intento abandonado que en `documentValidation.ts`), y una versión antigua de `UserData` con
@@ -248,9 +262,9 @@ del 2026-09-04". Resumen por archivo:
 - ~~**`RecibosSchema.comprobanteId` es `required`** (encontrado por los tests, 2026-12-06): un recibo
   sin comprobante hace fallar el `save()` y `/sync/Recibos` responde `500`.~~ — **resuelto
   2026-12-06**: solo es obligatorio si `estado` es `Pagado` (decisión del autor).
-- **Errores de validación de Mongoose responden `500`** (encontrado por los tests, 2026-12-06):
+- ~~**Errores de validación de Mongoose responden `500`** (encontrado por los tests, 2026-12-06):
   un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`) no se
-  valida antes y termina en el `catch` genérico. Lo resuelve el middleware de validación pendiente.
+  valida antes y termina en el `catch` genérico.~~ — **resuelto 2026-12-06** con `validateBody()`.
 - ~~**`multer`** instalado en `package.json` pero no usado en ningún archivo de `src/`~~ —
   **resuelto 2026-09-25**: ahora se usa en `src/fileServer/fileServer.ts` para la subida real de
   archivos vía `POST /cdn`.

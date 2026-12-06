@@ -94,24 +94,32 @@
       `src/config/env.ts`, que carga el `.env` y es importado por cada módulo que necesita una
       variable — la dependencia explícita garantiza el orden y también sirve para los tests.
       `JWT_SECRET` es obligatoria: sin ella el servidor no arranca.)
-- [ ] `documentValidation.ts`: unificar las dos queries separadas a `User.findById` por request
+- [x] `documentValidation.ts`: unificar las dos queries separadas a `User.findById` por request
       en una sola.
+      (Resuelto 2026-12-06.)
 - [x] `sync.ts`: corregir el typo "Arreindo" en el mensaje de éxito de `/sync/Recibos` (debería
       variar según `tipo`, no estar copiado del handler de `/Arriendo`). (Resuelto 2026-09-17: el
       mensaje ahora es `` `Sincronización de Recibos (${tipo}) completada` ``.)
-- [ ] `sync.ts`: migrar la validación de body de `/sync/Facturas` y `/sync/Recibos` a un
+- [x] `sync.ts`: migrar la validación de body de `/sync/Facturas` y `/sync/Recibos` a un
       middleware dedicado (TODO ya existente en el código, sin resolver).
+      (Resuelto 2026-12-06: `validateBody()` en `src/middleware/bodyValidation.ts`, para las
+      cuatro rutas `POST` de `/sync`. Responde `400 { message, errors }`.)
 - [x] `sync.ts`: implementar el retorno de `savedReciboIds` al cliente en `/sync/Recibos` (TODO
       ya existente en el código, variable dejada comentada). (Resuelto 2026-09-17: la respuesta
       ahora incluye `ids: recibos.map(r => r._id)`.)
-- [ ] `sync.ts`: `/sync/Recibos` asume que todo el batch de recibos pertenece a la misma factura
+- [x] `sync.ts`: `/sync/Recibos` asume que todo el batch de recibos pertenece a la misma factura
       tomando solo `recibos[0]?.tipoFacturaId` — validar explícitamente que todos coincidan, o
       rechazar el batch si no.
-- [ ] `sync.ts`: decidir y unificar quién genera `tipoFactura[].lastSyncedTimestamp` en
+      (Resuelto 2026-12-06: con `tipo: "Facturas"` el batch se rechaza con `400` si mezcla
+      `tipoFacturaId`.)
+- [x] `sync.ts`: decidir y unificar quién genera `tipoFactura[].lastSyncedTimestamp` en
       `/sync/Recibos` (hoy a veces lo pone el cliente, rompiendo la regla de "servidor siempre
       genera lastSyncedTimestamp de House" que se sigue en el resto de rutas).
-- [ ] `sync.ts`: confirmar si la respuesta de `/sync/Arriendo` debe ser `200`/`syncedCount: null`
+      (Resuelto 2026-12-06: lo genera siempre el servidor, también el de `arriendo`; el del
+      cliente se ignora.)
+- [x] `sync.ts`: confirmar si la respuesta de `/sync/Arriendo` debe ser `200`/`syncedCount: null`
       o `201`/`syncedCount: 1` (cambiado en el working tree sin commitear) y dejarlo consistente.
+      (Resuelto 2026-12-06: `200` con `syncedCount: 1`, como el resto de rutas de sync.)
 - [x] `Test/API.http`: corregir el ejemplo de `/sync/last-sync` que usa `Authorization: Basic`
       en vez de `Bearer`.
       (Resuelto 2026-12-06.)
@@ -266,10 +274,11 @@
 - [ ] El cliente usa `"Por llegar"` (`Types/types.js`) y `"Por Llegar"` (`Modules/Utils.js`) para el
       mismo estado. El servidor compara sin mayúsculas, pero conviene unificarlo del lado cliente
       antes de validar `estado` con un enum en la fase 3.
-- [ ] Un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`, que
+- [x] Un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`, que
       tampoco está en los ejemplos de `Test/API.http`) llega hasta Mongoose y responde `500` en
       vez de `400`. Se resuelve con el middleware de validación de la fase 3. Test: "responde 400
       si a una factura le falta un campo requerido" (`it.fails`).
+      (Resuelto 2026-12-06 en la fase 3: `validateBody()` responde `400 { message, errors }`.)
 - [x] `package.json`: `vitest`, `supertest` y `mongodb-memory-server` quedaron en
       `dependencies`; deberían ir en `devDependencies`. Falta también `@types/supertest` (los
       tests se ejecutan igual, pero el editor marca el import) y seguir con `tsx` (ver fase 1):
@@ -279,11 +288,24 @@
 
 ### Fase 3 — Consistencia de sync
 
-- [ ] Middleware de validación de body para `/sync/Facturas` y `/sync/Recibos`.
-- [ ] `/sync/Recibos`: validar que todos los recibos del batch tengan el mismo `tipoFacturaId`.
-- [ ] `tipoFactura[].lastSyncedTimestamp` generado siempre por el servidor (decisión de arriba).
-- [ ] Unificar la respuesta de `/sync/Arriendo` (`200` vs. `201`).
-- [ ] `documentValidation.ts`: una sola query a `User.findById`.
+- [x] Middleware de validación de body para `/sync/Facturas` y `/sync/Recibos`.
+- [x] `/sync/Recibos`: validar que todos los recibos del batch tengan el mismo `tipoFacturaId`.
+- [x] `tipoFactura[].lastSyncedTimestamp` generado siempre por el servidor (decisión de arriba).
+- [x] Unificar la respuesta de `/sync/Arriendo` (`200` vs. `201`).
+- [x] `documentValidation.ts`: una sola query a `User.findById`.
+
+**Hallazgos de la fase 3:**
+
+- [ ] `/sync/Facturas`: una factura que ya existe nunca se actualiza. `syncCollection` compara
+      `timestamp`, pero `TipoFactura` no tiene ese campo (`new Date(undefined)` es `Invalid
+      Date` y la comparación siempre da `false`), así que editar por ejemplo la empresa se
+      ignora sin error (`syncedCount: 0`). Hay que decidir cómo versionar las facturas: agregar
+      `timestamp` a `TipoFactura` (y al cliente) o comparar de otra forma. Test `it.fails` en
+      `tests/fase3.test.ts`.
+- [x] `lastSyncedTimestamp: null` del cliente se guardaba como `1970-01-01` (`new Date(null)`).
+      Corregido 2026-12-06: ahora queda `null`.
+- [x] `Test/API.http`: los ejemplos de facturas no tenían `bimestral` (ahora la validación lo
+      exige). Corregido 2026-12-06.
 
 ### Fase 4 — Features
 

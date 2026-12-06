@@ -10,6 +10,7 @@ import { House } from "../schemas/Mongo/House.js"
 // Imports MiddleWares
 import { authToken } from "../middleware/authMiddleware.js"
 import { validateDoc } from "../middleware/documentValidation.js"
+import { validateBody, ahorrosValidator, facturasValidator, recibosValidator, arriendoValidator } from "../middleware/bodyValidation.js"
 import { logger } from "../utils/logger.js"
 
 const syncRouter = Router()
@@ -105,7 +106,7 @@ const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, sy
 }
 
 // Ruta de Sync para Ahorros
-syncRouter.post("/Ahorros", authToken, validateDoc, async (req: SyncRequest<{ ahorros: MovimientoAhorro[], type?: 'personal' | 'casa' }>, res: Response) => {
+syncRouter.post("/Ahorros", authToken, validateBody(ahorrosValidator), validateDoc, async (req: SyncRequest<{ ahorros: MovimientoAhorro[], type?: 'personal' | 'casa' }>, res: Response) => {
     // console.log("Entro a Ahorros: ")
     try {
         const { ahorros, lastSyncedTimestamp } = req.body
@@ -172,7 +173,7 @@ syncRouter.post("/Ahorros", authToken, validateDoc, async (req: SyncRequest<{ ah
             house.ahorros = syncCollection(house.ahorros, ahorros, syncedCount, "_id")
         }
         house.lastSyncedTimestamp = new Date()  // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
-        user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp) // La fecha de el Cliente
+        user.lastSyncedTimestamp = lastSyncedTimestamp ? new Date(lastSyncedTimestamp) : null // La fecha de el Cliente
         // Cambie la interfaz de HouseData y UserData para que reciba String|Date|Null,
         // Esto asumiendo que mongo lo parsea con el Set que tiene lastSyncedTimestamp
         // console.log(`Pre Save:\nHouse: ${house}\nUser: ${user} TimeStamp: ${lastSyncedTimestamp === undefined ? new Date() : new Date(lastSyncedTimestamp)}`)
@@ -202,7 +203,7 @@ syncRouter.post("/Ahorros", authToken, validateDoc, async (req: SyncRequest<{ ah
 })
 
 // Ruta de Sync para Guardar una nueva Factura (empresa, sitioDePago, fechaDellegada, etc...)
-syncRouter.post('/Facturas', authToken, validateDoc, async (req: SyncRequest<{ tipoFactura: TipoFactura[] }>, res: Response) => {
+syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validateDoc, async (req: SyncRequest<{ tipoFactura: TipoFactura[] }>, res: Response) => {
     logger.debug("sync/Facturas", "Entro a Facturas(Tipo):")
     try {
         const { tipoFactura, lastSyncedTimestamp } = req.body
@@ -211,6 +212,7 @@ syncRouter.post('/Facturas', authToken, validateDoc, async (req: SyncRequest<{ t
         const houseId = req.user?.houseId
 
         // TODO: Migrarlo a un Middle que verifique el cuerpo de la Peticion (Request)
+        // (2026-12-06) Resuelto: validateBody() en src/middleware/bodyValidation.ts, el body ya llega validado.
         if (!tipoFactura) {
             return res.status(400).json({
                 message: "Verifique el cuerpo de la Peticion!, Faltan propiedades/Parametros!"
@@ -249,10 +251,14 @@ syncRouter.post('/Facturas', authToken, validateDoc, async (req: SyncRequest<{ t
         }
 
         // Filtrando los datos que ya estan guardados de los que no y persistiendolos en la BD
-        house.tipoFactura = syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")
+        // house.tipoFactura = syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")
+        // (2026-12-06) El lastSyncedTimestamp de cada factura lo genera el servidor (en /Recibos):
+        // se descarta el que venga del cliente.
+        const facturasEntrantes = tipoFactura.map(({ lastSyncedTimestamp: _ignorado, ...factura }) => factura)
+        house.tipoFactura = syncCollection(house.tipoFactura, facturasEntrantes, syncedCount, "tipo")
         // Actualizando las fechas de Sync
         house.lastSyncedTimestamp = new Date() // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
-        user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp) // Se supone que mongo podria parsear el String Formato Date ISO con el setter \(シ)/
+        user.lastSyncedTimestamp = lastSyncedTimestamp ? new Date(lastSyncedTimestamp) : null // Se supone que mongo podria parsear el String Formato Date ISO con el setter \(シ)/
         
         // La promesa de un save devolvera el modole actual
         // Es decir hago un user.save(), Para verificar que se guardo
@@ -278,7 +284,7 @@ syncRouter.post('/Facturas', authToken, validateDoc, async (req: SyncRequest<{ t
 })
 
 // Ruta para guardar los Recibos (reciboFactura y reciboArriendo)
-syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ recibos: Recibo[], tipo: "Arriendo" | "Facturas" }>, res: Response) => {
+syncRouter.post('/Recibos', authToken, validateBody(recibosValidator), validateDoc, async (req: SyncRequest<{ recibos: Recibo[], tipo: "Arriendo" | "Facturas" }>, res: Response) => {
     logger.debug("sync/Recibos", `Entro a recibos, Tipo: ${req.body.tipo}`)
     try {
         const { recibos, tipo, lastSyncedTimestamp } = req.body
@@ -287,6 +293,7 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
         const syncedCount = { value: 0 }
 
         // TODO: Migrarlo a un Middle que verifique el cuerpo de la Peticion (Request)
+        // (2026-12-06) Resuelto: validateBody() en src/middleware/bodyValidation.ts, el body ya llega validado.
 
         if (!recibos || !Array.isArray(recibos)) {
             return res.status(400).json({
@@ -356,16 +363,19 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
         
         // ################## Esto me pone a pensar que como el server es el "Indicador de Verdad Absoluta"
         // El server siempre deberia ser el que crea la fecha de lastSyncTimestamp. (Esto confunde muchoo aaaaaaaaaaaa 😠)
+        // (2026-12-06) Decidido: si, lo genera siempre el servidor. La fecha del cliente solo se
+        // guarda en user.lastSyncedTimestamp.
         
         house[`recibos${tipo}`] = syncCollection(house[`recibos${tipo}`], recibos, syncedCount, "_id")
 
         // Esta modificacion en tipoFactura es condicional dependiendo del tipo declarado en la peticion,
         // Arriendo no tiene tipoFactura asociado (antes reventaba con FacturaIndex = -1).
         if (factura) {
-            factura.lastSyncedTimestamp =lastSyncedTimestamp === undefined ? TODAY : new Date(lastSyncedTimestamp)
+            // factura.lastSyncedTimestamp =lastSyncedTimestamp === undefined ? TODAY : new Date(lastSyncedTimestamp)
+            factura.lastSyncedTimestamp = TODAY
         }
         house.lastSyncedTimestamp = TODAY // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
-        user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp)
+        user.lastSyncedTimestamp = lastSyncedTimestamp ? new Date(lastSyncedTimestamp) : null
 
         await house.save()
         await user.save()
@@ -389,7 +399,7 @@ syncRouter.post('/Recibos', authToken, validateDoc, async (req: SyncRequest<{ re
 })
 
 // Ruta para guardar o Actualizar la informacion de el Arriendo (fechaDePago, direccion, arrendatario)
-syncRouter.post('/Arriendo', authToken, validateDoc, async (req: SyncRequest<{ arriendo: Arriendo }>, res: Response) => {
+syncRouter.post('/Arriendo', authToken, validateBody(arriendoValidator), validateDoc, async (req: SyncRequest<{ arriendo: Arriendo }>, res: Response) => {
     try {
         const { arriendo, lastSyncedTimestamp } = req.body
         const userId = req.user?.userId
@@ -431,17 +441,23 @@ syncRouter.post('/Arriendo', authToken, validateDoc, async (req: SyncRequest<{ a
         }
 
         // user.Arriendo = user.Arriendo || {} // Aqui esta guardando en caso que no exista
-        house.arriendo = arriendo
-        house.lastSyncedTimestamp = new Date() // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
-        user.lastSyncedTimestamp = lastSyncedTimestamp === undefined ? null : new Date(lastSyncedTimestamp)
+        // house.arriendo = arriendo
+        // (2026-12-06) El lastSyncedTimestamp del arriendo lo genera el servidor, no el cliente
+        const TODAY = new Date()
+        house.arriendo = { ...arriendo, lastSyncedTimestamp: TODAY }
+        house.lastSyncedTimestamp = TODAY // Ultima actualizacion de datos en BD - Es decir cuando se llegue hasta aqui
+        user.lastSyncedTimestamp = lastSyncedTimestamp ? new Date(lastSyncedTimestamp) : null
         
         logger.trace("sync/Arriendo", "Objeto house.arriendo pre-save: ", house.arriendo)
 
         await house.save()
         await user.save()
 
-        res.status(201).json({
-            message: 'Sincronización de Información de Arreindo completada',
+        // res.status(201).json({
+        // (2026-12-06) 200 como el resto de rutas de sync: se actualiza el arriendo de la casa,
+        // no se crea un recurso nuevo.
+        res.status(200).json({
+            message: 'Sincronización de Información de Arriendo completada',
             syncedCount: 1,
             id: house.arriendo._id,
             lastSyncedTimestamp: {

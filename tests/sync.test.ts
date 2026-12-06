@@ -170,9 +170,8 @@ describe('POST /sync/Facturas', () => {
         expect(res.status).toBe(400)
     })
 
-    // Bug conocido (fase 3, middleware de validacion): un campo requerido faltante
-    // (aqui `bimestral`) llega hasta el save() de Mongoose y responde 500.
-    it.fails('responde 400 si a una factura le falta un campo requerido', async () => {
+    // Antes de la fase 3 llegaba hasta el save() de Mongoose y respondia 500
+    it('responde 400 si a una factura le falta un campo requerido', async () => {
         const { bimestral, ...sinBimestral } = factura('Gas')
         const res = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [sinBimestral] })
         expect(res.status).toBe(400)
@@ -267,8 +266,8 @@ describe('POST /sync/Recibos', () => {
         expect((await casa()).recibosFacturas).toHaveLength(0)
     })
 
-    // Bug conocido (fase 3, middleware de validacion): hoy el error de Mongoose responde 500.
-    it.fails('responde 400 si un recibo Pagado no trae comprobante', async () => {
+    // Antes de la fase 3 llegaba hasta el save() de Mongoose y respondia 500
+    it('responde 400 si un recibo Pagado no trae comprobante', async () => {
         const facturaId = await crearFactura()
         const res = await api().post('/sync/Recibos').set(bearer(token)).send({
             tipo: 'Facturas',
@@ -282,7 +281,7 @@ describe('POST /sync/Arriendo', () => {
     it('guarda el arriendo de la casa y devuelve su id', async () => {
         const res = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo() })
 
-        expect(res.status).toBe(201)
+        expect(res.status).toBe(200)
         const house = await casa()
         expect(res.body.id).toBe(house.arriendo._id!.toString())
         expect(house.arriendo.valor).toBe(1500000)
@@ -290,7 +289,7 @@ describe('POST /sync/Arriendo', () => {
 
     it('acepta la direccion sin importar mayusculas', async () => {
         const res = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo(DIRECCION.toUpperCase()) })
-        expect(res.status).toBe(201)
+        expect(res.status).toBe(200)
     })
 
     it('responde 409 si la direccion no coincide con la de la casa', async () => {

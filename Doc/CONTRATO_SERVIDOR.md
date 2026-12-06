@@ -191,6 +191,20 @@ Router montado en `/sync`. **Todas** las rutas usan la cadena de middleware
 `authToken → validateDoc`, por lo que requieren `Authorization` válido y un usuario con
 `houseId` resuelto.
 
+**Validación de body (desde 2026-12-06)**: las rutas `POST` agregan `validateBody(...)`
+(`src/middleware/bodyValidation.ts`) entre ambos: `authToken → validateBody → validateDoc`. Los
+errores de autenticación siguen respondiendo primero (`400`/`401`/`498`); después, un body inválido
+responde **`400 { message, errors: string[] }`**, con un error por campo, por ejemplo
+`"recibos[0].comprobanteId: es obligatorio si el estado es Pagado"`. Antes un campo faltante o
+con el tipo equivocado llegaba hasta el `save()` de Mongoose y la ruta respondía `500`.
+
+- En todas las rutas, `lastSyncedTimestamp` es opcional; si viene tiene que ser una fecha ISO
+  válida o `null`. **Corregido 2026-12-06**: un `null` ahora se guarda como `null` en
+  `user.lastSyncedTimestamp` (antes `new Date(null)` guardaba `1970-01-01`).
+- **Regla de timestamps (decidida 2026-12-06)**: todos los `lastSyncedTimestamp` de `House` y de
+  sus sub-documentos (`tipoFactura[]`, `arriendo`) los genera **siempre el servidor**; el que
+  mande el cliente se ignora. Solo `user.lastSyncedTimestamp` guarda la fecha del cliente.
+
 Modelo general: sincronización **pull + push por colección separada** — no existe un único
 endpoint que sincronice todo junto (hubo un intento, ver `Doc/ESTADO_ACTUAL.md`, descartado a
 favor de rutas específicas por tipo de dato).
@@ -212,6 +226,9 @@ favor de rutas específicas por tipo de dato).
   aplica `syncCollection` sobre `House.ahorros`. `type: 'personal'` aplica `syncCollection` sobre
   `User.ahorros` en su lugar (colección que existía en el esquema pero que ningún endpoint tocaba
   hasta ahora).
+- Validación (`ahorrosValidator`): cada ahorro necesita `_id`, `movimiento`, `fecha`, `usuario`,
+  `timestamp` (texto no vacío) y `monto` (número o string numérico); `type`, si viene, tiene que
+  ser `"personal"` o `"casa"`.
 - Valida `ahorros` (400 si falta/no es array), `userId` (401), `houseId` (404), existencia de
   `User`/`House` en BD (404).
 - Aplica `syncCollection(coleccionDestino, ahorros, syncedCount, "_id")`, donde
@@ -228,53 +245,71 @@ favor de rutas específicas por tipo de dato).
 ### `POST /sync/Facturas`
 
 - Body: `{ tipoFactura: TipoFactura[], lastSyncedTimestamp? }`.
-- Misma validación que `Ahorros`.
+- Validación (`facturasValidator`): cada factura necesita `tipo`, `empresa`, `paginaDePago`,
+  `fechaDeLlegada` (texto no vacío) y `bimestral` (`boolean`).
+- **Desde 2026-12-06** se descarta el `lastSyncedTimestamp` que venga en cada factura (lo pone el
+  servidor en `/sync/Recibos`); una factura nueva arranca con `null`.
 - Aplica `syncCollection(house.tipoFactura, tipoFactura, syncedCount, "tipo")` — la propiedad
   única de comparación es `"tipo"`, no `"_id"` (porque el cliente no puede generar el `_id`, lo
   genera Mongo).
 - Respuesta `200` incluye `ids: [[tipo, _id], ...]` — el mapeo `tipo → ObjectId` que el cliente
   necesita para poder referenciar la factura en `/sync/Recibos` después.
 - Mismo patrón de timestamps que `Ahorros`.
+- **Bug conocido (2026-12-06)**: una factura que ya existe **nunca se actualiza**.
+  `syncCollection` compara `timestamp`, pero `TipoFactura` no tiene ese campo, así que la
+  comparación siempre da `false` (`syncedCount: 0`, el cambio se ignora sin error). Test
+  `it.fails` en `tests/fase3.test.ts`.
 
 ### `POST /sync/Recibos`
 
 - Body: `{ recibos: Recibo[], tipo: "Arriendo" | "Facturas", lastSyncedTimestamp? }`.
-- El parámetro `tipo` selecciona dinámicamente la colección destino: `house.recibosArriendo` o
-  `house.recibosFacturas` (acceso vía `house[\`recibos${tipo}\`]`).
-- **Nuevo 2026-12-06**: `recibos` tiene que ser un array y `tipo` tiene que ser exactamente
-  `"Facturas"` o `"Arriendo"`; si no → `400`. Antes cualquier valor de `tipo` (incluso
-  `undefined`) armaba un nombre de campo inventado (`house["recibosundefined"]`).
-- **Corregido 2026-12-06**: con `tipo: "Arriendo"` ya no se busca ni se toca ningún
-  `tipoFactura` (antes respondía `500` porque intentaba actualizar `tipoFactura[-1]`).
-- Si `tipo === "Facturas"`: busca la `Factura` relacionada usando **solo el primer elemento del
-  batch** (`recibos[0]?.tipoFacturaId`) — asume que todos los recibos del array pertenecen a la
-  misma factura, sin validarlo explícitamente. Si no la encuentra → `400` "No se encontro ese
-  tipo de Factura en la Base de Datos!.".
+- Cada `Recibo` (`RecibosSchema`, el `_id` lo genera el **cliente**):
+
+  | Campo | Tipo | Obligatorio | Notas |
+  | --- | --- | --- | --- |
+  | `_id` | `string` | Sí | UUID generado por el cliente. |
+  | `tipoFacturaId` | `string` | Sí | Con `tipo: "Facturas"`: el `_id` de la factura (de `ids` en `/sync/Facturas`). Con `tipo: "Arriendo"`: el `_id` del arriendo (`id` en `/sync/Arriendo`), así lo manda el cliente. |
+  | `fechaDePago` | `string` | Sí | Fecha ISO. |
+  | `timestamp` | `string` | Sí | Fecha ISO de la última modificación; `syncCollection` la usa para decidir qué versión gana. |
+  | `estado` | `string` | No (default `'Pendiente'`) | `"Pagado"`, `"Pendiente"` o `"Por llegar"`, sin distinguir mayúsculas (el cliente usa también `"Por Llegar"`). Otro valor → `400`. |
+  | `comprobanteId` | `string` | **Solo si `estado` es `"Pagado"`** | El `id` que devuelve `POST /cdn` (antes del 2026-09-25 se llamaba `comprobante`). **Desde 2026-12-06**: un recibo recién generado (`"Pendiente"` o `"Por llegar"`) puede ir sin comprobante (vacío o ausente); cuando se paga, el cliente manda el mismo `_id` con `estado: "Pagado"`, el `comprobanteId` y un `timestamp` más reciente. Un `"Pagado"` sin comprobante → `400`. La misma regla está en `RecibosSchema`. |
+
+- El parámetro `tipo` selecciona la colección destino: `house.recibosArriendo` o
+  `house.recibosFacturas` (acceso vía `house[\`recibos${tipo}\`]`). Tiene que ser exactamente
+  `"Facturas"` o `"Arriendo"`, y `recibos` tiene que ser un arreglo; si no → `400`
+  (**desde 2026-12-06**; antes un `tipo` inválido escribía en `house["recibosundefined"]`).
+- **Desde 2026-12-06**, con `tipo: "Facturas"` todos los recibos del batch tienen que tener el
+  **mismo `tipoFacturaId`**; si no → `400`. El servidor busca la factura con
+  `recibos[0].tipoFacturaId`; si no la encuentra → `400` "No se encontro ese tipo de Factura en
+  la Base de Datos!.".
+- Con `tipo: "Arriendo"` no se busca ni se toca ninguna factura (**corregido 2026-12-06**: antes
+  respondía `500` porque intentaba actualizar `tipoFactura[-1]`).
 - Aplica `syncCollection(house[\`recibos${tipo}\`], recibos, syncedCount, "_id")`.
-- Solo con `tipo: "Facturas"`: actualiza `house.tipoFactura[i].lastSyncedTimestamp` con la fecha del **cliente** si viene, o
-  la del servidor si no — a diferencia del resto de campos `lastSyncedTimestamp` de `House`, que
-  siempre usan la fecha del servidor (inconsistencia documentada por el propio autor en un
-  comentario del código, ver `Doc/ESTADO_ACTUAL.md`).
+- Solo con `tipo: "Facturas"`: actualiza `house.tipoFactura[i].lastSyncedTimestamp` con la fecha
+  del **servidor** (**desde 2026-12-06**; antes tomaba la del cliente si venía en el body).
 - Respuesta `200 { message, syncedCount, ids, lastSyncedTimestamp: { user, house } }`.
-  - **Cambiado 2026-09-17**: `message` ahora es `` `Sincronización de Recibos (${tipo})
-    completada` `` (antes decía literalmente "Sincronización de Información de Arreindo
-    completada", copiado del handler de `/Arriendo`, incluso cuando `tipo === "Facturas"`).
-  - **Nuevo 2026-09-17**: `ids` es `recibos.map(r => r._id)` — todo id entrante del batch, ya que
-    tras el merge de `syncCollection` cada id queda representado en la BD (sea porque se agregó,
-    se actualizó, o porque la versión de BD ya era más reciente y se mantuvo). El cliente puede
-    usar esta lista para marcar esos recibos locales como `synced` (resuelve el TODO
-    `savedReciboIds` que existía comentado en el código).
+  - `message` es `` `Sincronización de Recibos (${tipo}) completada` `` (**cambiado 2026-09-17**; antes
+    decía "Sincronización de Información de Arreindo completada" para cualquier `tipo`).
+  - `ids` es `recibos.map(r => r._id)` (**nuevo 2026-09-17**): todo id entrante del batch, ya que
+    tras el merge de `syncCollection` cada id queda representado en la BD (porque se agregó, se
+    actualizó, o porque la versión de BD era más reciente y se mantuvo). El cliente usa esta
+    lista para marcar esos recibos locales como `synced`.
 
 ### `POST /sync/Arriendo`
 
 - Body: `{ arriendo: Arriendo, lastSyncedTimestamp? }`.
+- Validación (`arriendoValidator`): `fechaDePago`, `direccion`, `arrendatario` (texto no vacío) y
+  `valor` (número o string numérico). Antes del 2026-12-06, un arriendo sin `direccion`
+  respondía `500`.
 - Valida que `arriendo.direccion` (case-insensitive) coincida con `house.direccion` → si no,
   `409` "Su dirección registrada no es la misma que la almacenada...".
-- Sobrescribe `house.arriendo = arriendo` completo (no usa `syncCollection`, porque es un objeto
-  único, no una colección).
-- Respuesta: `201 { id, syncedCount: 1 }` — nota: en el working tree actual (sin commitear) esto
-  cambió de `200`/`syncedCount: null` a `201`/`syncedCount: 1`; si se lee el código en otro
-  momento, confirmar cuál versión está activa.
+- Sobrescribe `house.arriendo` completo (no usa `syncCollection`, porque es un objeto único, no
+  una colección). **Desde 2026-12-06**, `arriendo.lastSyncedTimestamp` lo pone el servidor.
+- Respuesta: `200 { message: "Sincronización de Información de Arriendo completada", syncedCount: 1,
+  id, lastSyncedTimestamp: { user, house } }`. `id` es el `_id` del arriendo, que el cliente usa
+  como `tipoFacturaId` de los recibos de arriendo. **Cambiado 2026-12-06**: antes respondía
+  `201`; se unificó a `200` como el resto de rutas de sync, porque actualiza el arriendo de la
+  casa en vez de crear un recurso nuevo.
 
 ### `syncCollection()` — resolución de conflictos
 

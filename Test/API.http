@@ -99,19 +99,22 @@ Content-Type: application/json
             "tipo": "Gas",
             "empresa": "Empresa Gas",
             "paginaDePago": "http://pagogas.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false
         },
         {
             "tipo": "Agua",
             "empresa": "Empresa Agua",
             "paginaDePago": "http://pagoagua.com",
-            "fechaDeLlegada": "2025-08-20T00:00:00"
+            "fechaDeLlegada": "2025-08-20T00:00:00",
+            "bimestral": false
         },
         {
             "tipo": "Luz",
             "empresa": "Enel",
             "paginaDePago": "http://pagoluz.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false
         }
     ]
 }
@@ -127,25 +130,29 @@ Content-Type: application/json
             "tipo": "Gas",
             "empresa": "Empresa Gas",
             "paginaDePago": "http://pagogas.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false
         },
         {
             "tipo": "Agua",
             "empresa": "Empresa Agua",
             "paginaDePago": "http://pagoagua.com",
-            "fechaDeLlegada": "2025-08-20T00:00:00"
+            "fechaDeLlegada": "2025-08-20T00:00:00",
+            "bimestral": false
         },
         {
             "tipo": "Luz",
             "empresa": "Enel",
             "paginaDePago": "http://pagoluz.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false
         },
         {
             "tipo": "Internet",
             "empresa": "Claro",
             "paginaDePago": "http://pagoclaro.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false
         }
     ]
 }
