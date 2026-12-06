@@ -20,7 +20,8 @@
 // este cuerpo, asi que auth.ts y authMiddleware.ts leian JWT_SECRET antes de dotenv.config().
 // Ahora todo lo de entorno vive en src/config/env.ts, que carga el .env y valida JWT_SECRET
 // (el servidor no arranca si falta).
-import { PORT, MONGO_URI, MONGO_DB_NAME } from './config/env.js'
+// import { PORT, MONGO_URI, MONGO_DB_NAME } from './config/env.js'
+import { PORT, MONGO_URI, MONGO_DB_NAME, MDNS_ENABLED, MDNS_NAME } from './config/env.js'
 
 // Constante para escuchar en todas las IPs locales disponibles 0 - 255
 const HOST = "0.0.0.0" //getLocalIPAddress() || all posible hosts
@@ -32,6 +33,7 @@ import mongoose from "mongoose"
 import app from './app.js'
 import { logger } from './utils/logger.js'
 import { startFileServer } from './fileServer/fileServer.js'
+import { startMdns, stopMdns } from './network/mdns.js'
 
 // Driver a MongoDB
 // mongoose.connect('mongodb://localhost/appCuentas')
@@ -46,6 +48,12 @@ mongoose.connect(MONGO_URI, { dbName: MONGO_DB_NAME })
 
 app.listen(PORT, () => {
     logger.info('Server', `Server RESTFUL Online. Escuchando en el puerto ${PORT}. Direccion http://${HOST}:${PORT}`)
+    // (2026-12-06) Fase 5: se anuncia en la red local solo cuando el puerto ya esta escuchando
+    if (MDNS_ENABLED) {
+        startMdns({ port: PORT, name: MDNS_NAME })
+    } else {
+        logger.info('mDNS', 'Anuncio mDNS desactivado (MDNS_ENABLED=false)')
+    }
 })
 
 // Servicio interno de archivos (mismo proceso, puerto aparte, solo 127.0.0.1) — ver
@@ -57,6 +65,8 @@ startFileServer()
 // cerrar la conexion a Mongo y salir.
 const shutdown = async (signal: string) => {
     logger.info('Shutdown', `Señal ${signal} recibida, apagando servidor...`)
+    // (2026-12-06) Fase 5: avisa en la red que el servicio se va (goodbye de mDNS)
+    await stopMdns()
     await logger.shutdown()
     await mongoose.disconnect()
     process.exit(0)

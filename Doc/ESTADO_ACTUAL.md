@@ -79,6 +79,11 @@
 >   `/auth/refresh` ahora también verifica que el usuario siga existiendo.
 > - Límite de intentos por IP en `/auth/login`, `/auth/register`, `/auth/refresh` y
 >   `PATCH /auth/me` (`src/middleware/rateLimit.ts`, en memoria, `429 DEMASIADOS_INTENTOS`).
+>
+> **Actualizado 2026-12-06 (10)**: fase 5. El servidor se anuncia en la red local por mDNS
+> (`src/network/mdns.ts`, librería `bonjour-service`): servicio `_app-facturas._tcp.local` y
+> host `app-facturas.local`. Configurable con `MDNS_ENABLED` y `MDNS_NAME`. Probado en la red
+> real: un cliente con bonjour lo encuentra y Windows resuelve `http://app-facturas.local:3000`.
 
 ## 1. Arquitectura
 
@@ -91,7 +96,9 @@ local-first (`Mi_Primer_Electron`, repo separado).
 
 Importa la configuración de `src/config/env.ts` (**desde 2026-12-06**; antes llamaba
 `dotenv.config()` en su propio cuerpo, que en ESM se ejecutaba después de los módulos importados —
-el bloque viejo quedó comentado como historial). Usa `PORT`, `MONGO_URI` y `MONGO_DB_NAME`, arma la app Express (`json()`, `corsMiddleware()`), conecta a Mongo, monta los
+el bloque viejo quedó comentado como historial). Usa `PORT`, `MONGO_URI` y `MONGO_DB_NAME` (y desde
+la fase 5, `MDNS_ENABLED`/`MDNS_NAME`: al terminar `listen()` llama a `startMdns()` y al apagar a
+`stopMdns()`), arma la app Express (`json()`, `corsMiddleware()`), conecta a Mongo, monta los
 routers `/auth` y `/sync`, expone `GET /ping` inline, y responde `404` genérico para cualquier
 otra ruta.
 
@@ -121,8 +128,10 @@ src/
 │   ├── House.ts
 │   ├── User.ts
 │   └── SubSchema.ts          # Sub-schemas embebidos
+├── network/
+│   └── mdns.ts              # startMdns/stopMdns: anuncio mDNS (_app-facturas._tcp, app-facturas.local) — fase 5
 └── utils/
-    └── utils.ts               # getLocalIPAddress() — no usada en ningún otro archivo
+    └── utils.ts               # getLocalIPAddress() — desde 2026-12-06 se usa en mdns.ts (solo para el log)
 ```
 
 Tests automatizados en `tests/` (**desde 2026-12-06**, Vitest + supertest + `mongodb-memory-server`,
@@ -198,8 +207,9 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   base64/ruta) — **`sync.ts` no necesitó cambios**, ya trataba ese campo como opaco.
 
 **Pendiente (a nivel de feature, no bugs puntuales — ver `Doc/TODO.md` para el detalle):**
-- Soporte mDNS/Bonjour para exponer el servidor por nombre de host en la red local
-  (`getLocalIPAddress()` existe pero no está conectado a nada).
+- ~~Soporte mDNS/Bonjour para exponer el servidor por nombre de host en la red local
+  (`getLocalIPAddress()` existe pero no está conectado a nada).~~ — **resuelto 2026-12-06**
+  (`src/network/mdns.ts`). Falta el lado del cliente.
 - ~~Testing automatizado~~ — **resuelto 2026-12-06** (Vitest). Falta cubrir `/cdn`.
 - ~~Endpoint `update` en Auth para cambiar password/dirección/usuario.~~ — **resuelto
   2026-12-06** (`PATCH /auth/me`).

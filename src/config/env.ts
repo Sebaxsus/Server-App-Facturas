@@ -28,3 +28,9 @@ export const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017'
 // La base se pasa aparte (opcion dbName de mongoose) para no depender de que MONGO_URI
 // traiga el nombre: si la URI no lo trae, mongoose usaria la base "test".
 export const MONGO_DB_NAME = process.env.MONGO_DB_NAME || 'appCuentas'
+
+// (2026-12-06) Fase 5: anuncio mDNS en la red local (src/network/mdns.ts).
+// MDNS_ENABLED=false lo apaga (p. ej. si la red no permite multicast).
+export const MDNS_ENABLED = process.env.MDNS_ENABLED !== 'false'
+// Nombre del servicio y del host: el servidor queda como <MDNS_NAME>.local
+export const MDNS_NAME = process.env.MDNS_NAME || 'app-facturas'

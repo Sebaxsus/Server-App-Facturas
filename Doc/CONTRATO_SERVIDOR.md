@@ -36,13 +36,47 @@ documento y luego evaluar si el cambio rompe algo del lado del cliente.
   la conexión a Mongo ya usa `MONGO_URI` (default `mongodb://localhost:27017`) con la base
   `MONGO_DB_NAME` (default `appCuentas`, pasada como opción `dbName` de mongoose). Todas las
   variables de entorno se leen en `src/config/env.ts`; `JWT_SECRET` es obligatoria y el servidor
-  no arranca sin ella (ya no hay secreto de respaldo en el código). El soporte mDNS/Bonjour para exponer el servidor por nombre en la red local
+  no arranca sin ella (ya no hay secreto de respaldo en el código). ~~El soporte mDNS/Bonjour para exponer el servidor por nombre en la red local
   (`getLocalIPAddress()` en `src/utils/utils.ts`) existe pero no está conectado a nada — sigue
-  pendiente en `Doc/TODO.md`.
+  pendiente en `Doc/TODO.md`.~~ **Implementado 2026-12-06**, ver "Descubrimiento en la red local"
+  abajo.
 - CORS (`src/middleware/cors.ts`): solo acepta los orígenes `http://localhost:5173` y
   `http://localhost/`, hardcodeados (no configurables por env). Permite requests sin header
   `origin` (same-origin/llamadas locales tipo curl o el propio cliente Electron vía `axios`
   desde el proceso principal, que no manda `origin`).
+
+### Descubrimiento en la red local (mDNS / Bonjour) — nuevo 2026-12-06, fase 5
+
+`src/network/mdns.ts` (librería `bonjour-service`). Cuando `listen()` ya está escuchando, el
+servidor se anuncia en la red local de dos formas:
+
+| Mecanismo | Valor | Cómo lo usa el cliente |
+| --- | --- | --- |
+| Servicio DNS-SD | Tipo `_app-facturas._tcp.local`, nombre `MDNS_NAME` | Con la librería `bonjour`/`bonjour-service`: `find({ type: 'app-facturas' })`. Cada servicio encontrado trae `port`, `addresses` (IPv4) y `txt`. |
+| Nombre de host | `<MDNS_NAME>.local` (default `app-facturas.local`) | Directamente como URL: `http://app-facturas.local:3000`. Funciona sin librerías en equipos con resolver mDNS (Windows 10+, macOS, Linux con avahi). |
+
+- **Tipo de servicio**: `app-facturas` es fijo (parte del contrato). Es un tipo propio y no
+  `_http._tcp`, para que el cliente no encuentre impresoras o routers que también anuncian http.
+- **TXT**: `{ app: "server-app-facturas", ping: "/ping" }`. El cliente puede usar `app` para
+  confirmar que es este servidor y `ping` como ruta de prueba.
+- **Solo IPv4**. Se anuncian las IPv4 de **todas** las interfaces no internas, incluidas las
+  virtuales (Hyper-V, WSL, VPN). En la prueba del 2026-12-06 el servidor anunció tres IPs
+  (`192.168.40.6`, `192.168.56.1`, `172.27.192.1`) y solo la primera es la de la red de la casa.
+  **El cliente tiene que probar cada IP con `GET /ping`** (con timeout corto) y quedarse con la
+  primera que responda.
+- **Variables de entorno**: `MDNS_ENABLED` (default `true`; `'false'` lo apaga) y `MDNS_NAME`
+  (default `app-facturas`). Si hay dos servidores en la misma red, cada uno necesita un
+  `MDNS_NAME` distinto: el segundo con el mismo nombre no se anuncia.
+- **Si mDNS falla** (puerto 5353 ocupado, red sin multicast), el error se loguea como `WARN` y el
+  servidor sigue funcionando por IP.
+- Al apagar el servidor (`SIGINT`/`SIGTERM`) se envía el "goodbye" de mDNS para que los
+  clientes olviden el servicio enseguida.
+- **Limitaciones**: mDNS no cruza subredes ni VLANs, y algunos routers lo filtran (p. ej. con
+  "aislamiento de clientes" en el Wi-Fi de invitados). En Windows, el firewall tiene que permitir
+  `node.exe` en el perfil de red **Privada**. El cliente debe:
+  1. usar la última IP que funcionó (guardada localmente);
+  2. si no responde, buscar por mDNS;
+  3. si tampoco, pedir una IP manual (o caer a `localhost`).
 
 ## Autenticación
 

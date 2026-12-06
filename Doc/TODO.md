@@ -23,6 +23,10 @@
     - **Riesgo a validar**: mDNS no cruza subredes/VLANs y algunos routers domésticos lo filtran
       por defecto — probar en la red real antes de depender de esto como único mecanismo de
       descubrimiento; mantener `"localhost"`/IP fija como fallback manual.
+  - (Resuelto 2026-12-06 del lado del servidor: `src/network/mdns.ts` con `bonjour-service`. El
+    nombre quedó configurable por env, `MDNS_NAME`, default `app-facturas`. Se anuncia con un tipo
+    propio `_app-facturas._tcp` en vez de `http`. Falta el cliente; ver Fase 5 en la revisión del
+    2026-12-06.)
 - [x] Implementar Mock's con Mongo en Memoria usando la lib `mongodb-memory-server`.
       (Resuelto 2026-12-06: `tests/setup.ts` levanta un mongod en memoria por archivo de test.)
 - [x] Implementar testing usando `Jest`.
@@ -431,7 +435,23 @@
 
 ### Fase 5 — Red local
 
-- [ ] Bonjour/mDNS (ver el esbozo del 2026-09-17 en la sección de TODOs originales).
+- [x] Bonjour/mDNS (ver el esbozo del 2026-09-17 en la sección de TODOs originales).
+      (Resuelto 2026-12-06: `src/network/mdns.ts`. Servicio `_app-facturas._tcp.local` y host
+      `app-facturas.local`, variables `MDNS_ENABLED` y `MDNS_NAME`. Probado en la red real.)
+- [ ] Coordinar con el cliente (`Mi_Primer_Electron`), en otra sesión:
+  - [ ] Reemplazar el paquete `bonjour` (sin mantenimiento) por `bonjour-service`.
+  - [ ] En `ConexionServer`: usar la última IP guardada; si no responde, buscar con
+        `find({ type: 'app-facturas' })`, probar cada IP de `addresses` con `GET /ping` y guardar
+        la primera que responda; si nada funciona, pedir IP manual o usar `localhost`.
+        Alternativa sin librería: probar `http://app-facturas.local:3000`.
+  - [ ] Al terminar la búsqueda, llamar a `destroy()` y no cerrar el proceso en el mismo tick:
+        en la prueba del 2026-12-06, `destroy()` seguido de `process.exit()` provocó un
+        `Assertion failed` de libuv en Windows.
+- [ ] `npm audit` (2026-12-06) reporta vulnerabilidades altas y críticas en dependencias que ya
+      estaban antes de la fase 5 (`mongoose`, `multer`, `body-parser`, `path-to-regexp`,
+      `proxy-addr`, `jws`, `http-proxy-middleware`, `picomatch`). Probar `npm audit fix` (sin
+      `--force`) y ejecutar los tests; `mongoose` y `multer` piden `--force` (cambio de versión
+      mayor), revisarlos aparte.
 
 ### Fase 6 — Limpieza
 
