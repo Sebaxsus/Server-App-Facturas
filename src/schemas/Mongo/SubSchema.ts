@@ -60,7 +60,17 @@ const RecibosSchema = new Schema<Recibo>({
     _id: { type: String, required: true, index: true },
     tipoFacturaId: { type: String, required: true },
     fechaDePago: { type: String, required: true },
-    comprobante: { type: String, required: true },
+    // comprobanteId: { type: String, required: true },
+    // (2026-12-06) El comprobante solo es obligatorio si el recibo ya esta Pagado: un recibo
+    // recien generado ("Pendiente" o "Por llegar") todavia no tiene comprobante; cuando se paga
+    // cambia su estado a "Pagado" y ahi se le agrega. Se compara sin mayusculas porque el
+    // cliente usa tanto "Por llegar" como "Por Llegar".
+    comprobanteId: {
+        type: String,
+        required: function (this: Recibo) {
+            return this.estado?.toLowerCase() === 'pagado'
+        }
+    },
     timestamp: { type: String, required: true },
     estado: { type: String, default: 'Pendiente' }
 }, { _id: false })
@@ -75,6 +85,15 @@ const TipoFacturaSchema = new Schema<TipoFactura>({
     paginaDePago: { type: String, required: true },
     fechaDeLlegada: { type: String, required: true }, // Fecha en String Formato Date ISO
     bimestral: { type: Boolean, required: true },
+    // (2026-12-06) Fecha ISO de la ultima modificacion en el cliente, igual que en ahorros y
+    // recibos: syncCollection la usa para decidir si una factura existente se actualiza.
+    // No es `required` en el schema porque las facturas guardadas antes no lo tienen (y
+    // house.save() valida todos los sub-documentos); la validacion de body si lo exige.
+    timestamp: { type: String, default: null },
+    // (2026-12-06) Fase 4: numero de referencia / cuenta contrato de la factura con la empresa.
+    // Se llama en mayusculas porque asi lo guarda el cliente en LocalFiles.json. Opcional: el
+    // cliente lo deja en "" cuando no lo conoce.
+    REFERENCIA: { type: String, default: "" },
     lastSyncedTimestamp: {
         type: Schema.Types.Date,
         set: (value: string | Date | null | undefined) => {

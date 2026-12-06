@@ -15,9 +15,11 @@ export interface Recibo {
     _id: string, // Se crea en el Cliente
     tipoFacturaId: string,
     fechaDePago: string,
-    comprobante: string,
+    // Id de referencia al File guardado via POST /cdn. Obligatorio solo si estado es "Pagado"
+    comprobanteId?: string,
     timestamp: string,
-    estado:  "Pagado" | "Pendiente",
+    // estado:  "Pagado" | "Pendiente",
+    estado:  "Pagado" | "Pendiente" | "Por llegar", // (2026-12-06) mismos estados que el cliente
     // syncStatus?: 'pending' | 'synced', Este campo DEBE ser solo de el Cliente 
     // para verificar si tiene Datos por sincronizar
 }
@@ -29,6 +31,10 @@ export interface TipoFactura {
     paginaDePago: string,
     fechaDeLlegada: string,
     bimestral: boolean,
+    // (2026-12-06) Fecha ISO de la ultima modificacion en el cliente (null en facturas viejas)
+    timestamp: string | null,
+    // (2026-12-06) Numero de referencia / cuenta contrato ("" si el cliente no lo conoce)
+    REFERENCIA?: string,
     lastSyncedTimestamp: String | Date | null, // Cadena de caracterser con Formato Date ISO
 }
 

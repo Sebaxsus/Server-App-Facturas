@@ -2,18 +2,24 @@
   "type": "module",
   "scripts": {
     "start": "nodemon dist/server.js",
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts --esm",
+    "start:log": "nodemon dist/server.js --log",
+    "dev": "tsx watch src/server.ts",
+    "dev:log": "tsx watch src/server.ts --log",
     "dev:2": "tsc --watch",
-    "build": "tsc"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "tsc && node -e \"require('fs').copyFileSync('src/utils/loggerWorker.mjs','dist/utils/loggerWorker.mjs')\""
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "bonjour-service": "^1.4.4",
     "cors": "2.8.5",
     "dotenv": "^17.2.2",
     "express": "5.1.0",
+    "http-proxy-middleware": "^4.2.0",
     "jsonwebtoken": "9.0.2",
-    "mongoose": "8.18.0",
-    "multer": "2.0.2"
+    "mongoose": "8.24.12",
+    "multer": "2.5.0"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
@@ -22,8 +28,17 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.0.0",
     "@types/node": "^24.3.0",
+    "@types/supertest": "^7.2.1",
+    "mongodb-memory-server": "^11.4.0",
     "nodemon": "^3.1.10",
-    "ts-node-dev": "^2.0.0",
-    "typescript": "^5.9.2"
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "mongodb-memory-server@11.4.0": true,
+    "bcrypt@6.0.0": true,
+    "esbuild@0.28.2": true
   }
 }

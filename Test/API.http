@@ -1,8 +1,21 @@
-GET http://localhost:3000/sync/last-sync
-Authorization: Basic eyJhbGci000OiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+# Variables (REST Client de VSCode). El token se toma de la respuesta del request
+# "login" de abajo: ejecuta el Login primero y el resto de requests lo usan solo.
+# (2026-12-06) Antes habia tokens JWT reales pegados en cada request.
+@baseUrl = http://localhost:3000
+@token = {{login.response.body.$.token}}
+# (2026-12-06, fase 3.5) Cada POST de /sync tiene que mandar la fecha de la casa de su ultima
+# sincronizacion, si no responde 409 CLIENTE_DESACTUALIZADO. Ejecuta "lastSync" (abajo) antes de
+# cada POST para tomar la fecha actual. En una casa nueva la fecha es null: en el primer POST
+# borra la linea "lastSyncedTimestamp" del body (un "null" entre comillas no es una fecha valida).
+@lastSync = {{lastSync.response.body.$.lastSyncedTimestamp}}
+
+### Ultima fecha de sincronizacion de la casa
+# @name lastSync
+GET {{baseUrl}}/sync/last-sync
+Authorization: Bearer {{token}}
 
 ### Creando un usuario
-POST http://localhost:3000/auth/register
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
@@ -13,7 +26,8 @@ Content-Type: application/json
 
 ### Usando el Login
 
-POST http://localhost:3000/auth/login
+# @name login
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
@@ -21,13 +35,42 @@ Content-Type: application/json
     "password": "test"
 }
 
-### Sincronizando Datos sin tener un LastSyncTimestamp
+### Datos del usuario autenticado (fase 4)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
 
-POST http://localhost:3000/sync/Ahorros
-Authorization: Basic eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+### Actualizar el usuario (fase 4): currentPassword siempre, y al menos uno de username, password, direccion
+# Si se cambia la password, la respuesta trae tokens nuevos y los anteriores dejan de servir:
+# vuelve a ejecutar el Login (con la password nueva) para que @token se actualice.
+PATCH {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "currentPassword": "test",
+    "username": "sebas"
+}
+
+### Cerrar sesion en todos los dispositivos (fase 4): despues hay que volver a hacer Login
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{token}}
+
+### Renovar el token de acceso con el refreshToken del Login
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{login.response.body.$.refreshToken}}"
+}
+
+### Sincronizando Datos sin tener un LastSyncTimestamp
+
+POST {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "lastSyncedTimestamp": "{{lastSync}}",
     "ahorros": [
             {
                 "_id": "1",
@@ -52,8 +95,8 @@ Content-Type: application/json
 
 ### Sincronizando Datos con LastSyncTimestamp
 
-POST http://localhost:3000/sync/Ahorros
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -77,92 +120,160 @@ Content-Type: application/json
                 "syncStatus": "pending"
             }
         ],
-    "lastSyncedTimestamp": "2025-08-18T14:30:00.000Z"
+    "lastSyncedTimestamp": "{{lastSync}}"
 }
 
 ### Probando la ruta Facturas
-POST http://localhost:3000/sync/Facturas
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+# @name facturas
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipoFactura": [
         {
             "tipo": "Gas",
             "empresa": "Empresa Gas",
             "paginaDePago": "http://pagogas.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "REFERENCIA": "60925589",
+            "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {
             "tipo": "Agua",
             "empresa": "Empresa Agua",
             "paginaDePago": "http://pagoagua.com",
-            "fechaDeLlegada": "2025-08-20T00:00:00"
+            "fechaDeLlegada": "2025-08-20T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {
             "tipo": "Luz",
             "empresa": "Enel",
             "paginaDePago": "http://pagoluz.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
         }
     ]
 }
 
-### Probando el Filtro de datos repetidos
-POST http://localhost:3000/sync/Facturas
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+### Probando el conflicto: reenviar facturas que ya existen SIN su _id responde 409
+# (desde la fase 3.5, 2026-12-06) y no se guarda nada del lote, ni siquiera "Internet" que es nueva.
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipoFactura": [
         {
             "tipo": "Gas",
             "empresa": "Empresa Gas",
             "paginaDePago": "http://pagogas.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {
             "tipo": "Agua",
             "empresa": "Empresa Agua",
             "paginaDePago": "http://pagoagua.com",
-            "fechaDeLlegada": "2025-08-20T00:00:00"
+            "fechaDeLlegada": "2025-08-20T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {
             "tipo": "Luz",
             "empresa": "Enel",
             "paginaDePago": "http://pagoluz.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
         },
         {
             "tipo": "Internet",
             "empresa": "Claro",
             "paginaDePago": "http://pagoclaro.com",
-            "fechaDeLlegada": "2025-08-15T00:00:00"
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-08-01T00:00:00.000Z"
+        }
+    ]
+}
+
+### Actualizando una factura existente: se manda con su _id y un timestamp mas reciente
+# El _id sale de la respuesta del request "facturas" de arriba (o de GET /sync/Facturas)
+POST {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "lastSyncedTimestamp": "{{lastSync}}",
+    "tipoFactura": [
+        {
+            "_id": "{{facturas.response.body.$.ids[0][1]}}",
+            "tipo": "Gas",
+            "empresa": "Vanti",
+            "paginaDePago": "http://pagogas.com",
+            "fechaDeLlegada": "2025-08-15T00:00:00",
+            "bimestral": false,
+            "timestamp": "2025-09-01T00:00:00.000Z"
         }
     ]
 }
 
 ### Probando la Ruta de Arriendo sin lastSyncedTimestamp
 
-POST http://localhost:3000/sync/Arriendo
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+# @name arriendo
+POST {{baseUrl}}/sync/Arriendo
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "arriendo": {
         "fechaDePago": "2025-09-01T00:00:00",
         "direccion": "Cra73#63-28Sur",
-        "arrendatario": "John Doe"
+        "arrendatario": "John Doe",
+        "valor": 1500000
     }
+}
+
+### Probando la ruta de recibos con tipo Arriendo (no lleva tipoFactura asociado)
+# tipoFacturaId lleva el _id del arriendo (igual que el cliente): ejecuta antes el request
+# de /sync/Arriendo de arriba, que devuelve ese id.
+
+POST {{baseUrl}}/sync/Recibos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "lastSyncedTimestamp": "{{lastSync}}",
+    "tipo": "Arriendo",
+    "recibos": [
+        {
+            "_id": "arriendo-1",
+            "tipoFacturaId": "{{arriendo.response.body.$.id}}",
+            "fechaDePago": "2025-09-01T00:00:00",
+            "estado": "Pagado",
+            "comprobanteId": "",
+            "timestamp": "2025-09-01T14:30:00.000Z",
+            "syncStatus": "pending"
+        }
+    ]
 }
 
 ### Probando la Ruta de recibos con el tipo de Factura Gas
 
-POST http://localhost:3000/sync/Recibos
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2OGNmYjZlNTJhNDljZGIyNTA0YWJlMjYiLCJpYXQiOjE3NjE1MzI2OTAsImV4cCI6MTc2MTUzNjI5MH0.2IWZTlcKcyhEdVd8Gghqb_-zSSZc2mBvHS0f_lGcu2M
+POST {{baseUrl}}/sync/Recibos
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipo": "Facturas",
     "recibos": [
         {
@@ -170,7 +281,7 @@ Content-Type: application/json
             "tipoFacturaId": "68cfb9f1d860f968c359c519",
             "fechaDePago": "2025-07-15T00:00:00",
             "estado": "Pagado",
-            "comprobante": "base64://string-de-la-imagen",
+            "comprobanteId": "id-devuelto-por-POST-/cdn",
             "timestamp": "2025-08-18T14:30:00.000Z",
             "syncStatus": "pending"
         },
@@ -179,16 +290,61 @@ Content-Type: application/json
             "tipoFacturaId": "68cfb9f1d860f968c359c519",
             "fechaDePago": "2025-08-15T00:00:00",
             "estado": "Pendiente",
-            "comprobante": "",
+            "comprobanteId": "",
             "timestamp": "2025-08-18T14:30:00.000Z",
             "syncStatus": "pending"
         }
     ]
 }
+### Subiendo un archivo al "CDN" interno (reverse proxy hacia src/fileServer)
+# Usar un cliente HTTP que soporte multipart (REST Client de VSCode sí) — reemplazar
+# el path de abajo por un archivo real (jpg/png/webp/pdf, máx 5MB) y el token por uno vigente.
+
+POST {{baseUrl}}/cdn
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----boundary
+
+------boundary
+Content-Disposition: form-data; name="file"; filename="comprobante.pdf"
+Content-Type: application/pdf
+
+< ./comprobante-de-prueba.pdf
+------boundary--
+
+### Descargando un archivo del "CDN" (reemplazar :id por el id devuelto arriba)
+
+GET {{baseUrl}}/cdn/id-devuelto-por-el-post-anterior
+Authorization: Bearer {{token}}
+
+### Descargando datos de la casa (PULL, fase 3.5) — no modifican nada en el servidor
+
+GET {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
+
+### Ahorros de la casa (sin ?type o con ?type=casa)
+GET {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
+
+### Ahorros personales del usuario
+GET {{baseUrl}}/sync/Ahorros?type=personal
+Authorization: Bearer {{token}}
+
+### Recibos de facturas (?tipo es obligatorio: Facturas o Arriendo)
+GET {{baseUrl}}/sync/Recibos?tipo=Facturas
+Authorization: Bearer {{token}}
+
+### Recibos de arriendo
+GET {{baseUrl}}/sync/Recibos?tipo=Arriendo
+Authorization: Bearer {{token}}
+
+### Arriendo de la casa (null si no hay)
+GET {{baseUrl}}/sync/Arriendo
+Authorization: Bearer {{token}}
+
 ### Probando la Respuesta a una Ruta desconocida
 
-GET http://localhost:3000/sasd
+GET {{baseUrl}}/sasd
 
 ### Probando el Ping al Servidor
 
-GET http://localhost:3000/ping
+GET {{baseUrl}}/ping
