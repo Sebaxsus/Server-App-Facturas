@@ -321,6 +321,55 @@
 - [x] `Test/API.http`: los ejemplos de facturas no tenían `bimestral` (ahora la validación lo
       exige). Corregido 2026-12-06.
 
+### Fase 3.5 — Descarga de datos y control de conflictos
+
+> Agregada al plan el 2026-12-06 por decisión del autor, para resolver el riesgo de que un usuario
+> nuevo de la casa sobrescriba facturas con datos erróneos (ver "Riesgo conocido" en
+> `Doc/CONTRATO_SERVIDOR.md`, sección `POST /sync/Facturas`). Se implementan las tres opciones,
+> en este orden: la 3 depende de la 1, porque el cliente necesita de dónde descargar. Cada una
+> cambia el contrato: actualizar `Doc/CONTRATO_SERVIDOR.md` y avisar al cliente.
+
+- [ ] **1. Rutas de descarga (pull).** Hoy el único `GET` es `/sync/last-sync` (solo una fecha);
+      un cliente nuevo o desactualizado no puede partir de lo que ya está en el servidor.
+  - [ ] Decidir la forma: un `GET` por colección, igual que el push (`GET /sync/Facturas`,
+        `/sync/Ahorros?type=personal|casa`, `/sync/Recibos?tipo=Facturas|Arriendo`,
+        `/sync/Arriendo`), o un solo `GET /sync/pull` con todo. Opcional a futuro: `?since=<fecha>`
+        para descargar solo lo que cambió.
+  - [ ] Cada respuesta incluye `house.lastSyncedTimestamp`, para que el cliente lo guarde como
+        "hasta aquí estoy al día" (lo usa la opción 3).
+  - [ ] Tests y contrato.
+- [ ] **2. Exigir el `_id` para sobrescribir una factura existente.** En `/sync/Facturas`, una
+      factura sin `_id` cuyo `tipo` ya existe en la casa no sobrescribe: responde `409` con la
+      versión del servidor, y el cliente la adopta. Con `_id` (solo lo tiene quien ya sincronizó
+      o descargó la factura) se aplica la comparación por `timestamp` de siempre. Ataca justo el
+      caso del usuario nuevo.
+  - [ ] Decidir si un `409` rechaza todo el batch (atómico, más simple) o se aplican las
+        facturas sin conflicto y se informan las que chocaron.
+  - [ ] Decidir qué pasa si el `_id` no coincide con la factura de ese `tipo` (`409` o `400`).
+  - [ ] Formato propuesto: `409 { message, conflictos: [{ tipo, servidor: TipoFactura }] }`.
+  - [ ] Evaluar si la misma regla aplica a otras colecciones (en ahorros y recibos el `_id` lo
+        genera el cliente, así que el choque por "mismo dato, distinto origen" no se da igual).
+  - [ ] Tests y contrato.
+- [ ] **3. Rechazar clientes desactualizados.** Si el cliente sube cambios sin haber descargado
+      los últimos de la casa (su "hasta aquí estoy al día" es anterior a
+      `house.lastSyncedTimestamp`), responder `409` en vez de aplicar el push.
+  - [ ] **Uso como hook de sincronización del lado cliente** (idea del autor): el `409` lleva un
+        código fijo, por ejemplo `{ code: "CLIENTE_DESACTUALIZADO", lastSyncedTimestamp }`, que el
+        cliente detecta para disparar automáticamente un pull (opción 1) y reintentar el push.
+        También se puede usar como comprobación preventiva: `GET /sync/last-sync` ya devuelve la
+        fecha de la casa, así que el cliente puede compararla antes de subir y hacer pull si está
+        atrasado.
+  - [ ] Ojo: `house.lastSyncedTimestamp` también cambia con los pushes del propio cliente. Después
+        de cada push el cliente tiene que guardar el `lastSyncedTimestamp.house` que devuelve la
+        respuesta (ya viene en todas las rutas `POST`); si no, quedaría "desactualizado" con sus
+        propios cambios.
+  - [ ] Decidir de dónde sale la fecha del cliente: el `lastSyncedTimestamp` del body (hoy se
+        guarda en `user.lastSyncedTimestamp`) o un campo nuevo, y si se aplica como middleware a
+        todas las rutas `POST` de `/sync`.
+  - [ ] Tests y contrato.
+- [ ] Coordinar con el cliente (`Mi_Primer_Electron`): flujo pull → push, manejo de los dos
+      `409` y guardado de `house.lastSyncedTimestamp`.
+
 ### Fase 4 — Features
 
 - [ ] Campo `REFERENCIA` / cuenta contrato en `TipoFactura` (coordinar con el cliente).

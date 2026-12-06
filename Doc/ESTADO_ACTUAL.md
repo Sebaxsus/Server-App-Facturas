@@ -198,7 +198,9 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   resolución por `timestamp` (last-write-wins) no sabe si los datos son correctos. Un usuario que
   se registra en una casa existente y crea una factura con el mismo `tipo` la sobrescribe para
   toda la casa. De fondo, no hay ninguna ruta para descargar los datos de la casa. Opciones en
-  `Doc/CONTRATO_SERVIDOR.md`. **Sin resolver.**
+  `Doc/CONTRATO_SERVIDOR.md`. **Sin resolver**; el 2026-12-06 se decidió implementar las tres
+  opciones (rutas de descarga, exigir `_id` para sobrescribir, rechazar clientes desactualizados),
+  ver "Fase 3.5" en `Doc/TODO.md`.
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos

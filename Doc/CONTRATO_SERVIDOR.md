@@ -297,7 +297,13 @@ favor de rutas específicas por tipo de dato).
 >    de sobrescribir, y el cliente adoptaría la del servidor. Ataca justo el caso del usuario nuevo.
 > 3. **Rechazar clientes desactualizados**: si `user.lastSyncedTimestamp` es anterior a
 >    `house.lastSyncedTimestamp`, responder `409` hasta que el cliente descargue los cambios.
->    Más general, pero afecta a todas las rutas y depende de la opción 1.
+>    Más general, pero afecta a todas las rutas y depende de la opción 1. El `409` llevaría un
+>    código fijo (por ejemplo `"CLIENTE_DESACTUALIZADO"`) que el cliente puede usar como **hook**
+>    para disparar automáticamente un pull y reintentar el push.
+>
+> **Decidido 2026-12-06**: se implementan las tres opciones, en el orden 1 → 2 → 3. Están en el
+> plan como "Fase 3.5" en `Doc/TODO.md`, con las decisiones de diseño que faltan. Este contrato
+> no cambia hasta que se implementen.
 
 ### `POST /sync/Recibos`
 
