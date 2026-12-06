@@ -218,6 +218,34 @@ favor de rutas específicas por tipo de dato).
 - Es la ruta que el cliente debería consultar antes de decidir si hace un PULL completo
   (el servidor es la fuente de verdad, según el modelo documentado en `README.md`).
 
+### Rutas de descarga (PULL) — `GET /sync/{Ahorros,Facturas,Recibos,Arriendo}`
+
+> **Nuevo 2026-12-06** (fase 3.5, opción 1). Hasta ahora el cliente solo podía subir datos; no
+> había forma de descargar lo que ya estaba en el servidor. Un cliente nuevo (por ejemplo, el de
+> un usuario que se acaba de registrar en una casa existente) o desactualizado descarga primero
+> los datos de la casa y después sube sus cambios. Es la base para resolver el "Riesgo conocido"
+> de `POST /sync/Facturas`.
+
+Un `GET` por colección, igual que el push. Cadena de middleware: `authToken → validateQuery →
+validateDoc` (los mismos códigos de error de autenticación que las rutas `POST`; un parámetro
+inválido responde `400 { message, errors }`). **Solo leen**: no modifican ninguna fecha de
+sincronización.
+
+En todas, `lastSyncedTimestamp` es la fecha de la última sincronización de la **casa**
+(`house.lastSyncedTimestamp`, `Date` o `null`), como valor plano igual que en
+`GET /sync/last-sync` — no `{ user, house }` como en las respuestas de los `POST`. El cliente
+puede guardarla como "hasta aquí estoy al día".
+
+| Ruta | Parámetros | Respuesta `200` |
+| --- | --- | --- |
+| `GET /sync/Ahorros` | `?type=casa` (default) o `?type=personal`; otro valor → `400` | `{ type, ahorros: MovimientoAhorro[], lastSyncedTimestamp }` — `casa`: `House.ahorros`; `personal`: `User.ahorros` del usuario del token (los de otros usuarios de la casa no se ven). |
+| `GET /sync/Facturas` | — | `{ tipoFactura: TipoFactura[], lastSyncedTimestamp }` — cada factura con su `_id` (para `tipoFacturaId` de los recibos), `timestamp` y `lastSyncedTimestamp`. |
+| `GET /sync/Recibos` | `?tipo=Facturas` o `?tipo=Arriendo`, **obligatorio**; si falta u otro valor → `400` | `{ tipo, recibos: Recibo[], lastSyncedTimestamp }` — `house.recibosFacturas` o `house.recibosArriendo`. |
+| `GET /sync/Arriendo` | — | `{ arriendo: Arriendo | null, lastSyncedTimestamp }` — `null` si la casa no tiene arriendo; incluye su `_id` (el `tipoFacturaId` de los recibos de arriendo). |
+
+- Pendiente a futuro (no implementado): `?since=<fecha>` para descargar solo lo que cambió.
+- Una casa nueva responde listas vacías y `lastSyncedTimestamp: null`.
+
 ### `POST /sync/Ahorros`
 
 - Body: `{ ahorros: MovimientoAhorro[], type?: 'personal' | 'casa', lastSyncedTimestamp? }`.
@@ -284,13 +312,16 @@ favor de rutas específicas por tipo de dato).
 >
 > **Causa de fondo:** el servidor no tiene ninguna ruta para que el cliente descargue los datos de
 > la casa (el único `GET` es `/sync/last-sync`, que solo devuelve una fecha). Un cliente nuevo no
-> puede partir de lo que ya está en el servidor; solo puede subir lo suyo.
+> puede partir de lo que ya está en el servidor; solo puede subir lo suyo. **Actualizado
+> 2026-12-06**: ya existen las rutas de descarga (opción 1), pero el servidor todavía no obliga a
+> usarlas: un cliente que sube sin descargar antes sigue pudiendo sobrescribir (opciones 2 y 3).
 >
 > **Opciones para resolverlo** (pendiente de decisión, ver `Doc/TODO.md`):
 >
 > 1. **Rutas de descarga (pull)**, por ejemplo `GET /sync/Facturas`: un cliente nuevo o
 >    desactualizado descarga primero los datos de la casa y después sube sus cambios. Hace falta
->    igual para que el servidor funcione como fuente de verdad.
+>    igual para que el servidor funcione como fuente de verdad. **Implementada 2026-12-06**, ver
+>    "Rutas de descarga (PULL)".
 > 2. **Solo puede actualizar quien ya conoce la factura**: para sobrescribir una factura existente
 >    el cliente tendría que mandar su `_id` (que solo obtiene después de sincronizarla o
 >    descargarla). Una factura sin `_id` cuyo `tipo` ya existe en la casa respondería `409` en vez

@@ -252,6 +252,31 @@ Content-Type: application/pdf
 GET {{baseUrl}}/cdn/id-devuelto-por-el-post-anterior
 Authorization: Bearer {{token}}
 
+### Descargando datos de la casa (PULL, fase 3.5) — no modifican nada en el servidor
+
+GET {{baseUrl}}/sync/Facturas
+Authorization: Bearer {{token}}
+
+### Ahorros de la casa (sin ?type o con ?type=casa)
+GET {{baseUrl}}/sync/Ahorros
+Authorization: Bearer {{token}}
+
+### Ahorros personales del usuario
+GET {{baseUrl}}/sync/Ahorros?type=personal
+Authorization: Bearer {{token}}
+
+### Recibos de facturas (?tipo es obligatorio: Facturas o Arriendo)
+GET {{baseUrl}}/sync/Recibos?tipo=Facturas
+Authorization: Bearer {{token}}
+
+### Recibos de arriendo
+GET {{baseUrl}}/sync/Recibos?tipo=Arriendo
+Authorization: Bearer {{token}}
+
+### Arriendo de la casa (null si no hay)
+GET {{baseUrl}}/sync/Arriendo
+Authorization: Bearer {{token}}
+
 ### Probando la Respuesta a una Ruta desconocida
 
 GET {{baseUrl}}/sasd

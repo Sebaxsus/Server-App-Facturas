@@ -10,7 +10,7 @@ import { House } from "../schemas/Mongo/House.js"
 // Imports MiddleWares
 import { authToken } from "../middleware/authMiddleware.js"
 import { validateDoc } from "../middleware/documentValidation.js"
-import { validateBody, ahorrosValidator, facturasValidator, recibosValidator, arriendoValidator } from "../middleware/bodyValidation.js"
+import { validateBody, validateQuery, ahorrosValidator, facturasValidator, recibosValidator, arriendoValidator, ahorrosQueryValidator, recibosQueryValidator } from "../middleware/bodyValidation.js"
 import { logger } from "../utils/logger.js"
 
 const syncRouter = Router()
@@ -482,6 +482,101 @@ syncRouter.post('/Arriendo', authToken, validateBody(arriendoValidator), validat
     } catch (err) {
         logger.error("sync/Arriendo", "Fallo /Arriendo, Error: ", err)
         return res.status(500).json({ message: 'Error en el Servidor' })
+    }
+})
+
+// ##################################################################################
+// Rutas de descarga (PULL) — 2026-12-06, fase 3.5
+// ##################################################################################
+// Hasta ahora el cliente solo podia subir sus datos (POST); no habia forma de descargar lo
+// que ya estaba en el servidor. Un cliente nuevo (por ejemplo el de un usuario que se acaba de
+// registrar en una casa existente) o uno desactualizado descarga primero los datos de la casa
+// y despues sube sus cambios.
+//
+// Un GET por coleccion, igual que el push. Todas devuelven lastSyncedTimestamp = la fecha de
+// la ultima sincronizacion de la casa (igual que /last-sync), para que el cliente guarde
+// "hasta aqui estoy al dia". Solo leen: no modifican ninguna fecha.
+
+syncRouter.get('/Ahorros', authToken, validateQuery(ahorrosQueryValidator), validateDoc, async (req: DocRequest, res: Response) => {
+    try {
+        // Igual que en el POST: "casa" por defecto, "personal" para los ahorros del usuario
+        const type = req.query.type === 'personal' ? 'personal' : 'casa'
+
+        const house = await House.findById(req.user?.houseId).select(type === 'casa' ? 'ahorros lastSyncedTimestamp' : 'lastSyncedTimestamp')
+        const user = type === 'personal' ? await User.findById(req.user?.userId).select('ahorros') : null
+
+        if (!house || (type === 'personal' && !user)) {
+            return res.status(404).json({ message: "No se encontraron los datos en la Base de Datos!." })
+        }
+
+        res.status(200).json({
+            type,
+            ahorros: type === 'personal' ? user!.ahorros : house.ahorros,
+            lastSyncedTimestamp: house.lastSyncedTimestamp ?? null
+        })
+    } catch (err) {
+        logger.error("sync/GET Ahorros", "Fallo GET /Ahorros, Error: ", err)
+        res.status(500).json({ message: 'Error en el Servidor' })
+    }
+})
+
+syncRouter.get('/Facturas', authToken, validateDoc, async (req: DocRequest, res: Response) => {
+    try {
+        const house = await House.findById(req.user?.houseId).select('tipoFactura lastSyncedTimestamp')
+
+        if (!house) {
+            return res.status(404).json({ message: "La casa registrada en su usuario No se encuentra en la Base de Datos!." })
+        }
+
+        // Incluye _id, timestamp y lastSyncedTimestamp de cada factura: con el _id el cliente
+        // puede referenciarla en los recibos (y, en la fase 3.5 opcion 2, actualizarla)
+        res.status(200).json({
+            tipoFactura: house.tipoFactura,
+            lastSyncedTimestamp: house.lastSyncedTimestamp ?? null
+        })
+    } catch (err) {
+        logger.error("sync/GET Facturas", "Fallo GET /Facturas, Error: ", err)
+        res.status(500).json({ message: 'Error en el Servidor' })
+    }
+})
+
+syncRouter.get('/Recibos', authToken, validateQuery(recibosQueryValidator), validateDoc, async (req: DocRequest, res: Response) => {
+    try {
+        // Ya validado por recibosQueryValidator: "Facturas" o "Arriendo"
+        const tipo = req.query.tipo as "Facturas" | "Arriendo"
+        const house = await House.findById(req.user?.houseId).select(`recibos${tipo} lastSyncedTimestamp`)
+
+        if (!house) {
+            return res.status(404).json({ message: "La casa registrada en su usuario No se encuentra en la Base de Datos!." })
+        }
+
+        res.status(200).json({
+            tipo,
+            recibos: house[`recibos${tipo}`],
+            lastSyncedTimestamp: house.lastSyncedTimestamp ?? null
+        })
+    } catch (err) {
+        logger.error("sync/GET Recibos", "Fallo GET /Recibos, Error: ", err)
+        res.status(500).json({ message: 'Error en el Servidor' })
+    }
+})
+
+syncRouter.get('/Arriendo', authToken, validateDoc, async (req: DocRequest, res: Response) => {
+    try {
+        const house = await House.findById(req.user?.houseId).select('arriendo lastSyncedTimestamp')
+
+        if (!house) {
+            return res.status(404).json({ message: "La casa registrada en su usuario No se encuentra en la Base de Datos!." })
+        }
+
+        // null si la casa todavia no tiene arriendo registrado
+        res.status(200).json({
+            arriendo: house.arriendo ?? null,
+            lastSyncedTimestamp: house.lastSyncedTimestamp ?? null
+        })
+    } catch (err) {
+        logger.error("sync/GET Arriendo", "Fallo GET /Arriendo, Error: ", err)
+        res.status(500).json({ message: 'Error en el Servidor' })
     }
 })
 

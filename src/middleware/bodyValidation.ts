@@ -10,12 +10,13 @@ import { logger } from "../utils/logger.js"
 // Cada validador devuelve un arreglo de errores (vacio = body valido).
 type BodyValidator = (body: Record<string, unknown>) => string[]
 
-export const validateBody = (validator: BodyValidator) => (req: Request, res: Response, next: NextFunction) => {
-    const body = typeof req.body === 'object' && req.body !== null ? req.body : {}
-    const errors = validator(body)
+// Misma logica para el body (POST) y para los query params (GET), solo cambia de donde se lee
+const validateFrom = (source: 'body' | 'query', validator: BodyValidator) => (req: Request, res: Response, next: NextFunction) => {
+    const data = typeof req[source] === 'object' && req[source] !== null ? req[source] : {}
+    const errors = validator(data)
 
     if (errors.length > 0) {
-        logger.debug("validateBody", `${req.method} ${req.originalUrl} rechazado: `, errors)
+        logger.debug("validateRequest", `${req.method} ${req.originalUrl} rechazado: `, errors)
         return res.status(400).json({
             message: "Verifique el cuerpo de la Peticion!, Faltan propiedades/Parametros o son invalidos!",
             errors
@@ -24,6 +25,10 @@ export const validateBody = (validator: BodyValidator) => (req: Request, res: Re
 
     next()
 }
+
+export const validateBody = (validator: BodyValidator) => validateFrom('body', validator)
+// (2026-12-06, fase 3.5) Para los parametros de las rutas GET de descarga (?type=, ?tipo=)
+export const validateQuery = (validator: BodyValidator) => validateFrom('query', validator)
 
 // ----------------- Helpers -----------------
 
@@ -144,6 +149,26 @@ export const recibosValidator: BodyValidator = (body) => {
     }
 
     checkLastSynced(body, errors)
+    return errors
+}
+
+// ----------------- Validadores de query (rutas GET de descarga) -----------------
+
+// GET /sync/Ahorros?type=personal|casa (opcional, default "casa" como en el POST)
+export const ahorrosQueryValidator: BodyValidator = (query) => {
+    const errors: string[] = []
+    if (query.type !== undefined && query.type !== 'personal' && query.type !== 'casa') {
+        errors.push('type: debe ser "personal" o "casa"')
+    }
+    return errors
+}
+
+// GET /sync/Recibos?tipo=Facturas|Arriendo (obligatorio: son dos colecciones distintas)
+export const recibosQueryValidator: BodyValidator = (query) => {
+    const errors: string[] = []
+    if (!TIPOS_RECIBO.includes(query.tipo as typeof TIPOS_RECIBO[number])) {
+        errors.push('tipo: es obligatorio y debe ser "Facturas" o "Arriendo"')
+    }
     return errors
 }
 

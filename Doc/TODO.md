@@ -329,15 +329,18 @@
 > en este orden: la 3 depende de la 1, porque el cliente necesita de dónde descargar. Cada una
 > cambia el contrato: actualizar `Doc/CONTRATO_SERVIDOR.md` y avisar al cliente.
 
-- [ ] **1. Rutas de descarga (pull).** Hoy el único `GET` es `/sync/last-sync` (solo una fecha);
+- [x] **1. Rutas de descarga (pull).** Hoy el único `GET` es `/sync/last-sync` (solo una fecha);
       un cliente nuevo o desactualizado no puede partir de lo que ya está en el servidor.
-  - [ ] Decidir la forma: un `GET` por colección, igual que el push (`GET /sync/Facturas`,
+  - [x] Decidir la forma: un `GET` por colección, igual que el push (`GET /sync/Facturas`,
         `/sync/Ahorros?type=personal|casa`, `/sync/Recibos?tipo=Facturas|Arriendo`,
         `/sync/Arriendo`), o un solo `GET /sync/pull` con todo. Opcional a futuro: `?since=<fecha>`
         para descargar solo lo que cambió.
-  - [ ] Cada respuesta incluye `house.lastSyncedTimestamp`, para que el cliente lo guarde como
+        (Decidido 2026-12-06: un `GET` por colección. `?since=` queda pendiente a futuro.)
+  - [x] Cada respuesta incluye `house.lastSyncedTimestamp`, para que el cliente lo guarde como
         "hasta aquí estoy al día" (lo usa la opción 3).
-  - [ ] Tests y contrato.
+  - [x] Tests y contrato. (2026-12-06: `tests/pull.test.ts`, sección "Rutas de descarga" en
+        `Doc/CONTRATO_SERVIDOR.md`.)
+  - [ ] (Futuro) `?since=<fecha>` para descargar solo lo que cambió.
 - [ ] **2. Exigir el `_id` para sobrescribir una factura existente.** En `/sync/Facturas`, una
       factura sin `_id` cuyo `tipo` ya existe en la casa no sobrescribe: responde `409` con la
       versión del servidor, y el cliente la adopta. Con `_id` (solo lo tiene quien ya sincronizó

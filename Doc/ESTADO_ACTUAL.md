@@ -54,6 +54,9 @@
 > pueden actualizar (cambio de contrato: el cliente tiene que mandar `timestamp`). Queda sin
 > resolver el riesgo de que un usuario nuevo de la casa sobrescriba facturas con datos erróneos
 > (sección 4).
+>
+> **Actualizado 2026-12-06 (6)**: fase 3.5, opción 1. Rutas de descarga (pull), un `GET` por
+> colección: `/sync/Ahorros?type=`, `/sync/Facturas`, `/sync/Recibos?tipo=`, `/sync/Arriendo`.
 
 ## 1. Arquitectura
 
@@ -116,10 +119,11 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 | `/auth/login` | POST | ninguno | Funcional |
 | `/auth/refresh` | POST | ninguno | Funcional — **nuevo 2026-09-17** |
 | `/sync/last-sync` | GET | `authToken`, `validateDoc` | Funcional |
-| `/sync/Ahorros` | POST | `authToken`, `validateDoc` | Funcional |
-| `/sync/Facturas` | POST | `authToken`, `validateDoc` | Funcional, sin validación de input dedicada (TODO explícito) |
-| `/sync/Recibos` | POST | `authToken`, `validateDoc` | Funcional, con bugs de mensaje y supuestos no validados (ver sección 5) |
-| `/sync/Arriendo` | POST | `authToken`, `validateDoc` | Funcional |
+| `/sync/Ahorros`, `/sync/Facturas`, `/sync/Recibos?tipo=`, `/sync/Arriendo` | GET | `authToken`, `validateQuery`, `validateDoc` | Funcional — **nuevo 2026-12-06**, rutas de descarga (pull) |
+| `/sync/Ahorros` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional |
+| `/sync/Facturas` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional (validación de body desde 2026-12-06) |
+| `/sync/Recibos` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional (validación de body y del batch desde 2026-12-06) |
+| `/sync/Arriendo` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional |
 | `/cdn` | POST | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, reverse proxy hacia `src/fileServer/` |
 | `/cdn/:id` | GET | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, valida propiedad por `houseId` |
 | `/ping` (inline en `server.ts`) | GET | ninguno | Funcional |
