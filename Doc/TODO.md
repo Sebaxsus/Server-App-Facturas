@@ -23,8 +23,11 @@
     - **Riesgo a validar**: mDNS no cruza subredes/VLANs y algunos routers domésticos lo filtran
       por defecto — probar en la red real antes de depender de esto como único mecanismo de
       descubrimiento; mantener `"localhost"`/IP fija como fallback manual.
-- [ ] Implementar Mock's con Mongo en Memoria usando la lib `mongodb-memory-server`.
-- [ ] Implementar testing usando `Jest`.
+- [x] Implementar Mock's con Mongo en Memoria usando la lib `mongodb-memory-server`.
+      (Resuelto 2026-12-06: `tests/setup.ts` levanta un mongod en memoria por archivo de test.)
+- [x] Implementar testing usando `Jest`.
+      (Resuelto 2026-12-06 con Vitest en vez de Jest, por decisión del autor — ver la revisión del
+      2026-12-06. `npm test`.)
 
 ## TODO's Scheme >
 
@@ -237,10 +240,31 @@
 
 ### Fase 2 — Testing (Vitest + `mongodb-memory-server`)
 
-- [ ] Instalar Vitest, `mongodb-memory-server` y `supertest`; agregar el script `npm test`.
-- [ ] Separar la creación de la app Express del `listen()` para poder testearla sin levantar el
+- [x] Instalar Vitest, `mongodb-memory-server` y `supertest`; agregar el script `npm test`.
+      (Los instaló el autor; quedaron en `dependencies` en vez de `devDependencies`, ver abajo.)
+- [x] Separar la creación de la app Express del `listen()` para poder testearla sin levantar el
       servidor.
-- [ ] Tests de integración de `/auth/*` y `/sync/*` con el comportamiento actual.
+- [x] Tests de integración de `/auth/*` y `/sync/*` con el comportamiento actual.
+      (2026-12-06: 43 tests en `tests/` — `app.test.ts`, `auth.test.ts`, `sync.test.ts`. Los bugs
+      conocidos están escritos como `it.fails`: cuando se corrijan, Vitest avisa y hay que
+      cambiarlos a `it`. `/cdn` todavía no tiene tests porque necesita levantar el servicio
+      interno de archivos.)
+
+**Hallazgos de la fase 2** (encontrados al escribir los tests):
+
+- [ ] `RecibosSchema.comprobanteId` es `required`: un recibo sin comprobante (por ejemplo uno
+      `Pendiente`, o el segundo ejemplo de `Test/API.http` con `comprobanteId: ""`) hace fallar
+      el `save()` y `/sync/Recibos` responde `500`. Falta decidir si debe ser opcional. Test:
+      "acepta un recibo sin comprobante" (`it.fails`).
+- [ ] Un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`, que
+      tampoco está en los ejemplos de `Test/API.http`) llega hasta Mongoose y responde `500` en
+      vez de `400`. Se resuelve con el middleware de validación de la fase 3. Test: "responde 400
+      si a una factura le falta un campo requerido" (`it.fails`).
+- [ ] `package.json`: `vitest`, `supertest` y `mongodb-memory-server` quedaron en
+      `dependencies`; deberían ir en `devDependencies`. Falta también `@types/supertest` (los
+      tests se ejecutan igual, pero el editor marca el import) y seguir con `tsx` (ver fase 1):
+      `npm uninstall ts-node-dev && npm install -D tsx vitest supertest mongodb-memory-server @types/supertest`.
+- [ ] Tests de `/cdn` (subida y descarga a través del reverse proxy).
 
 ### Fase 3 — Consistencia de sync
 

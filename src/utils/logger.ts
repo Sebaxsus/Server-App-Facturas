@@ -20,6 +20,12 @@ const RESET = '\x1b[0m'
 const ALWAYS_CONSOLE_LEVELS: ReadonlySet<LogLevel> = new Set(['WARN', 'ERROR', 'CRITICAL'])
 const LOG_CONSOLE_MODE = process.argv.includes('--log')
 
+// En tests (Vitest pone NODE_ENV=test) no se escribe a disco: cada archivo de test crearia
+// su propio worker y rotaria el logs/app.log del servidor de desarrollo. En consola solo se
+// ven ERROR/CRITICAL, para que los WARN esperados (token invalido, etc.) no ensucien la salida.
+const IS_TEST = process.env.NODE_ENV === 'test'
+const TEST_CONSOLE_LEVELS: ReadonlySet<LogLevel> = new Set(['ERROR', 'CRITICAL'])
+
 const formatTimestamp = (date: Date): string => {
     const dd = String(date.getDate()).padStart(2, '0')
     const MM = String(date.getMonth() + 1).padStart(2, '0')
@@ -41,13 +47,19 @@ const formatData = (data: unknown[]): string => {
 // hilo principal tenga que esperar confirmación de cada escritura.
 class Logger {
     static #instanceCreated = false
-    readonly #worker: Worker
+    // null en tests (sin escritura a disco)
+    readonly #worker: Worker | null
 
     constructor() {
         if (Logger.#instanceCreated) {
             throw new Error('Logger ya tiene una instancia activa, use la instancia exportada')
         }
         Logger.#instanceCreated = true
+
+        if (IS_TEST) {
+            this.#worker = null
+            return
+        }
 
         this.#worker = new Worker(new URL('./loggerWorker.mjs', import.meta.url))
         this.#worker.on('error', (err) => {
@@ -56,14 +68,18 @@ class Logger {
     }
 
     #write(level: LogLevel, title: string, data: unknown[]): void {
+        const consoleLevels = IS_TEST ? TEST_CONSOLE_LEVELS : ALWAYS_CONSOLE_LEVELS
+        const showInConsole = LOG_CONSOLE_MODE || consoleLevels.has(level)
+        if (!showInConsole && !this.#worker) return
+
         const message = formatData(data)
         const line = `[${level}] ${formatTimestamp(new Date())} ${title} - ${message}`
 
-        if (LOG_CONSOLE_MODE || ALWAYS_CONSOLE_LEVELS.has(level)) {
+        if (showInConsole) {
             console.log(`${LEVEL_COLORS[level]}${line}${RESET}`)
         }
 
-        this.#worker.postMessage({ type: 'write', line })
+        this.#worker?.postMessage({ type: 'write', line })
     }
 
     trace(title: string, ...data: unknown[]): void {
@@ -93,17 +109,19 @@ class Logger {
     // Espera a que el worker termine de procesar (en orden) todas las escrituras
     // pendientes antes de cerrarlo — se usa en el apagado del servidor (SIGINT/SIGTERM).
     async shutdown(): Promise<void> {
+        const worker = this.#worker
+        if (!worker) return
         await new Promise<void>((resolve) => {
             const onMessage = (msg: WorkerOutMessage) => {
                 if (msg.type === 'shutdown-ack') {
-                    this.#worker.off('message', onMessage)
+                    worker.off('message', onMessage)
                     resolve()
                 }
             }
-            this.#worker.on('message', onMessage)
-            this.#worker.postMessage({ type: 'shutdown' })
+            worker.on('message', onMessage)
+            worker.postMessage({ type: 'shutdown' })
         })
-        await this.#worker.terminate()
+        await worker.terminate()
     }
 }
 

@@ -25,24 +25,13 @@ import { PORT, MONGO_URI, MONGO_DB_NAME } from './config/env.js'
 // Constante para escuchar en todas las IPs locales disponibles 0 - 255
 const HOST = "0.0.0.0" //getLocalIPAddress() || all posible hosts
 
-import express from "express"
-import { json, type Request, type Response } from "express"
 import mongoose from "mongoose"
 
-// Routers
-import syncRouter from "./routes/sync.js"
-import authRouter from './routes/auth.js'
-import filesRouter from './routes/files.js'
-// Middleware
-import { corsMiddleware } from './middleware/cors.js'
+// (2026-12-06) La app Express (middlewares y rutas) se movio a src/app.ts para poder
+// testearla sin hacer listen() ni conectar a la base real. Aqui solo queda el arranque.
+import app from './app.js'
 import { logger } from './utils/logger.js'
 import { startFileServer } from './fileServer/fileServer.js'
-
-const app = express()
-
-app.disable('x-powered-by')
-app.use(json())
-app.use(corsMiddleware())
 
 // Driver a MongoDB
 // mongoose.connect('mongodb://localhost/appCuentas')
@@ -53,33 +42,7 @@ mongoose.connect(MONGO_URI, { dbName: MONGO_DB_NAME })
     logger.critical('MongoDB', 'Error al conectarse con MongoDB, Error:', err)
 })
 
-// Rutas
-
-// Ruta de Autenticacion
-app.use('/auth', authRouter)
-
-// Ruta de Busqueda
-// app.use('/search')
-
-// Ruta de Sincronizacion
-app.use('/sync', syncRouter)
-
-// Ruta "CDN": gateway autenticado que hace de reverse proxy hacia el servicio interno
-// de archivos (src/fileServer.ts), separando responsabilidades BD (Mongo) - Archivos (disco)
-app.use('/cdn', filesRouter)
-
-// Ruta verificacion servidor Online
-app.get("/ping", (req: Request, res: Response) => {
-    res.status(200).json({
-        message: 'Pong!, Servidor Online',
-        health: 'up',
-    })
-})
-
-app.use((req, res) => {
-    res.status(404).json({message: 'Revise la ruta usada, Route Not Found 404!'})
-})
-
+// Rutas -> ver src/app.ts
 
 app.listen(PORT, () => {
     logger.info('Server', `Server RESTFUL Online. Escuchando en el puerto ${PORT}. Direccion http://${HOST}:${PORT}`)
@@ -103,4 +66,5 @@ process.on('SIGINT', () => void shutdown('SIGINT'))
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
 
 // Export para los test
-export default app
+// export default app
+// (2026-12-06) Los tests importan src/app.ts: importar este archivo arrancaria el servidor.

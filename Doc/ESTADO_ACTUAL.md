@@ -37,6 +37,11 @@
 > `JWT_SECRET` pasó a ser obligatoria, Mongo usa `MONGO_URI` + `MONGO_DB_NAME`, se eliminaron los
 > logs con password/token/secreto, `npm run dev` pasó de `ts-node-dev` (no funcionaba con Node 24)
 > a `tsx`, y `Test/API.http` ya no tiene tokens reales.
+>
+> **Actualizado 2026-12-06 (3)**: fase 2. Hay tests automatizados (Vitest + supertest +
+> `mongodb-memory-server`, `npm test`). La app Express se separó del arranque (`src/app.ts` vs.
+> `src/server.ts`) y el logger no escribe a disco cuando `NODE_ENV=test`. Los tests encontraron
+> dos bugs nuevos, ver sección 5.
 
 ## 1. Arquitectura
 
@@ -57,7 +62,8 @@ otra ruta.
 
 ```
 src/
-├── server.ts                # Punto de entrada
+├── server.ts                # Punto de entrada: conecta a Mongo, listen(), servicio de archivos, señales
+├── app.ts                   # App Express (middlewares + rutas) sin efectos secundarios, la importan los tests
 ├── config/
 │   └── env.ts               # Carga el .env y exporta JWT_SECRET (obligatoria), PORT, MONGO_URI, MONGO_DB_NAME, FILE_SERVER_PORT
 ├── interfaces/
@@ -79,7 +85,8 @@ src/
     └── utils.ts               # getLocalIPAddress() — no usada en ningún otro archivo
 ```
 
-No hay carpetas `tests/` (solo `Test/API.http`, requests manuales, no tests automatizados). El
+Tests automatizados en `tests/` (**desde 2026-12-06**, Vitest + supertest + `mongodb-memory-server`,
+`npm test`); `Test/API.http` sigue para pruebas manuales con REST Client. El
 directorio `dist/` es el espejo compilado de `src/` (fuera de alcance de esta revisión).
 
 ### Cadena de middleware en rutas de sync
@@ -149,8 +156,7 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 **Pendiente (a nivel de feature, no bugs puntuales — ver `Doc/TODO.md` para el detalle):**
 - Soporte mDNS/Bonjour para exponer el servidor por nombre de host en la red local
   (`getLocalIPAddress()` existe pero no está conectado a nada).
-- Testing automatizado: no hay `jest` ni `mongodb-memory-server` instalados, no hay script
-  `npm test`, no hay carpeta de tests — solo `Test/API.http` para pruebas manuales.
+- ~~Testing automatizado~~ — **resuelto 2026-12-06** (Vitest). Falta cubrir `/cdn`.
 - Endpoint `update` en Auth para cambiar password/dirección/usuario.
 - Campo `REFERENCIA` / "cuenta contrato" en `Factura` (no existe en el schema del servidor).
 - Logout / invalidación real de tokens (el refresh token implementado el 2026-09-17 es
@@ -238,8 +244,12 @@ del 2026-09-04". Resumen por archivo:
   solo porque `authMiddleware.ts` no valida el esquema); el payload de prueba de `/sync/Arriendo`
   no incluye el campo `valor`, que el schema marca como `required` — probablemente fallaría si
   se ejecuta tal cual; contiene tokens JWT reales embebidos como ejemplo (ver sección 6).
-- **Sin dependencias de testing instaladas** (`jest`, `mongodb-memory-server`) pese a estar
-  listadas como pendientes en `Doc/TODO.md`.
+- ~~**Sin dependencias de testing instaladas**~~ — **resuelto 2026-12-06** (Vitest).
+- **`RecibosSchema.comprobanteId` es `required`** (encontrado por los tests, 2026-12-06): un recibo
+  sin comprobante hace fallar el `save()` y `/sync/Recibos` responde `500`.
+- **Errores de validación de Mongoose responden `500`** (encontrado por los tests, 2026-12-06):
+  un campo requerido faltante en el body (por ejemplo `bimestral` en `/sync/Facturas`) no se
+  valida antes y termina en el `catch` genérico. Lo resuelve el middleware de validación pendiente.
 - ~~**`multer`** instalado en `package.json` pero no usado en ningún archivo de `src/`~~ —
   **resuelto 2026-09-25**: ahora se usa en `src/fileServer/fileServer.ts` para la subida real de
   archivos vía `POST /cdn`.

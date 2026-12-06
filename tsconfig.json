@@ -1,5 +1,7 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
+  // Solo src/ se compila a dist/ (los tests y vitest.config.ts quedan fuera del build)
+  "include": ["src"],
   "compilerOptions": {
     // File Layout
     "rootDir": "./src",
