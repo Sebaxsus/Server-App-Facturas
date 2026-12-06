@@ -1,7 +1,7 @@
 // Reglas agregadas en la fase 3 (2026-12-06): validacion de body, batch de recibos de un solo
 // tipo de factura, lastSyncedTimestamp generado por el servidor y respuestas consistentes.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { api, bearer, registrar, DIRECCION } from './helpers.js'
+import { api, bearer, cliente, registrar, DIRECCION } from './helpers.js'
 import { User } from '../src/schemas/Mongo/User.js'
 import { House } from '../src/schemas/Mongo/House.js'
 
@@ -39,7 +39,7 @@ beforeEach(async () => {
 })
 
 const casa = async () => (await House.findOne())!
-const post = (ruta: string, body: object) => api().post(ruta).set(bearer(token)).send(body)
+const post = (ruta: string, body: object) => cliente(token).post(ruta, body)
 
 const crearFacturas = async (...tipos: string[]) => {
     const res = await post('/sync/Facturas', { tipoFactura: tipos.map(factura) })
@@ -100,11 +100,14 @@ describe('POST /sync/Recibos — batch de un solo tipo de factura', () => {
 describe('lastSyncedTimestamp generado por el servidor', () => {
     it('/sync/Recibos: la fecha de la factura la pone el servidor; la del usuario es la del cliente', async () => {
         const [gas] = await crearFacturas('Gas')
-        const res = await post('/sync/Recibos', { tipo: 'Facturas', recibos: [recibo('r1', gas!)], lastSyncedTimestamp: FECHA_CLIENTE })
+        // Desde la opcion 3 de la fase 3.5 la fecha del cliente tiene que estar al dia con la de la
+        // casa (antes este test mandaba una fecha vieja); el helper cliente() manda la que recibio.
+        const fechaCliente = cliente(token).fecha
+        const res = await post('/sync/Recibos', { tipo: 'Facturas', recibos: [recibo('r1', gas!)] })
 
         expect(res.status).toBe(200)
         expect(esReciente((await casa()).tipoFactura[0]!.lastSyncedTimestamp)).toBe(true)
-        expect(res.body.lastSyncedTimestamp.user).toBe(FECHA_CLIENTE)
+        expect(res.body.lastSyncedTimestamp.user).toBe(fechaCliente)
     })
 
     it('/sync/Facturas: ignora el lastSyncedTimestamp que mande el cliente en cada factura', async () => {
@@ -201,9 +204,11 @@ describe('POST /sync/Facturas — conflictos (exigir _id)', () => {
     it('PROTEGIDO: un usuario nuevo de la casa ya no puede sobrescribir una factura existente', async () => {
         await crearFacturas('Gas')
         const { token: tokenNuevo } = await registrar('nuevo', DIRECCION)
+        // Esta al dia con la fecha de la casa (opcion 3) pero nunca descargo las facturas:
+        // no conoce el _id de "Gas"
+        await cliente(tokenNuevo).get('/sync/Ahorros')
 
-        const res = await api().post('/sync/Facturas').set(bearer(tokenNuevo))
-            .send({ tipoFactura: [{ ...factura('Gas'), empresa: 'Dato erroneo', timestamp: AHORA() }] })
+        const res = await cliente(tokenNuevo).post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), empresa: 'Dato erroneo', timestamp: AHORA() }] })
 
         expect(res.status).toBe(409)
         expect(res.body.code).toBe('CONFLICTO_FACTURAS')
@@ -216,10 +221,9 @@ describe('POST /sync/Facturas — conflictos (exigir _id)', () => {
     it('despues de descargar la factura (GET) el usuario nuevo si puede actualizarla con su _id', async () => {
         await crearFacturas('Gas')
         const { token: tokenNuevo } = await registrar('nuevo', DIRECCION)
-        const [gas] = (await api().get('/sync/Facturas').set(bearer(tokenNuevo))).body.tipoFactura
+        const [gas] = (await cliente(tokenNuevo).get('/sync/Facturas')).body.tipoFactura
 
-        const res = await api().post('/sync/Facturas').set(bearer(tokenNuevo))
-            .send({ tipoFactura: [{ ...factura('Gas'), _id: gas._id, empresa: 'Vanti', timestamp: AHORA() }] })
+        const res = await cliente(tokenNuevo).post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas._id, empresa: 'Vanti', timestamp: AHORA() }] })
 
         expect(res.status).toBe(200)
         expect((await casa()).tipoFactura[0]!.empresa).toBe('Vanti')

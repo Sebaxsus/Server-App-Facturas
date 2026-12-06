@@ -62,6 +62,12 @@
 > sobrescribir una factura existente; si no viene o no coincide, rechaza el lote completo con
 > `409 { code: "CONFLICTO_FACTURAS", conflictos }`. Un usuario nuevo de la casa ya no puede
 > sobrescribir facturas sin haberlas descargado antes. Falta la opción 3.
+>
+> **Actualizado 2026-12-06 (8)**: fase 3.5, opción 3. Nuevo middleware `requireUpToDate`
+> (`src/middleware/upToDate.ts`) en las cuatro rutas `POST` de `/sync`: si el
+> `lastSyncedTimestamp` del body (la fecha global del cliente) falta o es anterior a la de la casa,
+> responde `409 { code: "CLIENTE_DESACTUALIZADO" }`, que el cliente usa como hook para descargar y
+> reintentar. Con esto la fase 3.5 queda completa del lado del servidor.
 
 ## 1. Arquitectura
 
@@ -91,7 +97,8 @@ src/
 │   └── interfaces.ts        # MovimientoAhorro, Recibo, TipoFactura, Arriendo, UserData, HouseData
 ├── middleware/
 │   ├── authMiddleware.ts    # authToken: valida JWT
-│   ├── bodyValidation.ts    # validateBody: valida el body de las rutas POST de /sync (400 { message, errors })
+│   ├── bodyValidation.ts    # validateBody / validateQuery: valida body y query de /sync (400 { message, errors })
+│   ├── upToDate.ts          # requireUpToDate: 409 CLIENTE_DESACTUALIZADO si el cliente no descargó los últimos cambios
 │   ├── cors.ts              # corsMiddleware: orígenes permitidos
 │   └── documentValidation.ts # validateDoc: resuelve houseId, valida existencia en BD
 ├── routes/
@@ -125,10 +132,10 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 | `/auth/refresh` | POST | ninguno | Funcional — **nuevo 2026-09-17** |
 | `/sync/last-sync` | GET | `authToken`, `validateDoc` | Funcional |
 | `/sync/Ahorros`, `/sync/Facturas`, `/sync/Recibos?tipo=`, `/sync/Arriendo` | GET | `authToken`, `validateQuery`, `validateDoc` | Funcional — **nuevo 2026-12-06**, rutas de descarga (pull) |
-| `/sync/Ahorros` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional |
-| `/sync/Facturas` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional (validación de body desde 2026-12-06) |
-| `/sync/Recibos` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional (validación de body y del batch desde 2026-12-06) |
-| `/sync/Arriendo` | POST | `authToken`, `validateBody`, `validateDoc` | Funcional |
+| `/sync/Ahorros` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional |
+| `/sync/Facturas` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional (validación de body desde 2026-12-06) |
+| `/sync/Recibos` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional (validación de body y del batch desde 2026-12-06) |
+| `/sync/Arriendo` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional |
 | `/cdn` | POST | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, reverse proxy hacia `src/fileServer/` |
 | `/cdn/:id` | GET | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, valida propiedad por `houseId` |
 | `/ping` (inline en `server.ts`) | GET | ninguno | Funcional |
@@ -211,6 +218,8 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
   opciones (rutas de descarga, exigir `_id` para sobrescribir, rechazar clientes desactualizados),
   ver "Fase 3.5" en `Doc/TODO.md`. Opciones 1 y 2 implementadas el 2026-12-06: el caso del usuario
   nuevo ya está cubierto (`409` si sube una factura existente sin su `_id`); falta la opción 3.
+  **Resuelto del lado del servidor el 2026-12-06** con la opción 3 (`409 CLIENTE_DESACTUALIZADO`);
+  falta adaptar el cliente.
 - **`JWT_SECRET` con fallback hardcodeado inseguro**: `process.env.JWT_SECRET || "putoDotEnv&PutoTS"`,
   repetido de forma idéntica en `server.ts`, `authMiddleware.ts` y `auth.ts`. Si la variable de
   entorno no carga (el propio autor documenta que tuvo problemas de carga de `dotenv` en algunos

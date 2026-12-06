@@ -317,7 +317,7 @@
       ya sincronizadas se mandan como `undefined` dentro de `tipoFactura`. Antes de la fase 3 el
       servidor respondía `500`; desde la fase 3 responde `400` ("`tipoFactura[i]`: debe ser un
       objeto").
-- [ ] **Riesgo señalado por el autor (2026-12-06), falta decidir la solución**: con last-write-wins
+- [x] **Riesgo señalado por el autor (2026-12-06), falta decidir la solución**: con last-write-wins
       por `timestamp`, una persona que crea una cuenta en una casa que ya existe puede crear
       localmente una factura con el mismo `tipo` y datos erróneos; su `timestamp` es más reciente y
       sobrescribe la de toda la casa. La causa de fondo es que no existe ninguna ruta para
@@ -327,6 +327,8 @@
       rechazar clientes desactualizados.
       (2026-12-06: el autor decidió implementar las tres, ver "Fase 3.5". Con las opciones 1 y 2
       el caso del usuario nuevo ya está cubierto; falta la opción 3.)
+      (Resuelto del lado del servidor el 2026-12-06 con las tres opciones. Falta adaptar el
+      cliente, ver "Coordinar con el cliente" en la Fase 3.5.)
 - [x] `lastSyncedTimestamp: null` del cliente se guardaba como `1970-01-01` (`new Date(null)`).
       Corregido 2026-12-06: ahora queda `null`.
 - [x] `Test/API.http`: los ejemplos de facturas no tenían `bimestral` (ahora la validación lo
@@ -371,25 +373,40 @@
         por casa que se sobrescribe completo — y queda para evaluar junto con la opción 3.)
   - [x] Tests y contrato. (2026-12-06: `tests/fase3.test.ts`, sección "Conflictos" de
         `POST /sync/Facturas` en `Doc/CONTRATO_SERVIDOR.md`.)
-- [ ] **3. Rechazar clientes desactualizados.** Si el cliente sube cambios sin haber descargado
+- [x] **3. Rechazar clientes desactualizados.** Si el cliente sube cambios sin haber descargado
       los últimos de la casa (su "hasta aquí estoy al día" es anterior a
       `house.lastSyncedTimestamp`), responder `409` en vez de aplicar el push.
-  - [ ] **Uso como hook de sincronización del lado cliente** (idea del autor): el `409` lleva un
+  - [x] **Uso como hook de sincronización del lado cliente** (idea del autor): el `409` lleva un
         código fijo, por ejemplo `{ code: "CLIENTE_DESACTUALIZADO", lastSyncedTimestamp }`, que el
         cliente detecta para disparar automáticamente un pull (opción 1) y reintentar el push.
         También se puede usar como comprobación preventiva: `GET /sync/last-sync` ya devuelve la
         fecha de la casa, así que el cliente puede compararla antes de subir y hacer pull si está
         atrasado.
-  - [ ] Ojo: `house.lastSyncedTimestamp` también cambia con los pushes del propio cliente. Después
+  - [x] Ojo: `house.lastSyncedTimestamp` también cambia con los pushes del propio cliente. Después
         de cada push el cliente tiene que guardar el `lastSyncedTimestamp.house` que devuelve la
         respuesta (ya viene en todas las rutas `POST`); si no, quedaría "desactualizado" con sus
         propios cambios.
-  - [ ] Decidir de dónde sale la fecha del cliente: el `lastSyncedTimestamp` del body (hoy se
+  - [x] Decidir de dónde sale la fecha del cliente: el `lastSyncedTimestamp` del body (hoy se
         guarda en `user.lastSyncedTimestamp`) o un campo nuevo, y si se aplica como middleware a
         todas las rutas `POST` de `/sync`.
-  - [ ] Tests y contrato.
+        (Decidido 2026-12-06: el `lastSyncedTimestamp` del body, que es la fecha global del
+        cliente — "última vez que sincronicé con el servidor", al nivel más alto de
+        `LocalFiles.json` — y que el servidor guarda en `user.lastSyncedTimestamp`. Middleware
+        `requireUpToDate` en las cuatro rutas `POST`.)
+  - [x] Tests y contrato. (2026-12-06: `tests/desactualizado.test.ts`, y el helper `cliente()` de
+        `tests/helpers.ts` simula un cliente que guarda la fecha de cada respuesta.)
 - [ ] Coordinar con el cliente (`Mi_Primer_Electron`): flujo pull → push, manejo de los dos
-      `409` y guardado de `house.lastSyncedTimestamp`.
+      `409` y guardado de `house.lastSyncedTimestamp`. Detalle de lo que encontré en el cliente
+      (2026-12-06):
+  - [ ] **Comparación invertida**: `sincronizacionIncremental.js` (líneas ~361, ~489, ~797) hace
+        `if (new Date(lastSyncedTimestamp) >= new Date(serverLastSyncedTimestamp))` y responde "El
+        servidor tiene datos más recientes", pero esa condición se cumple cuando el cliente **está
+        al día**. Debería ser `<`.
+  - [ ] `syncRecibos` no actualiza la fecha global con la respuesta (la línea ~733 está
+        comentada): después de subir recibos, el siguiente push respondería `409`.
+  - [ ] Actualizar la fecha global también después de cada `GET` de descarga.
+  - [ ] Manejar `409 CLIENTE_DESACTUALIZADO` (descargar y reintentar) y
+        `409 CONFLICTO_FACTURAS` (adoptar `conflictos[].servidor`).
 
 ### Fase 4 — Features
 

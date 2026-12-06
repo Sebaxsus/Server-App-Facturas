@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import jwt from 'jsonwebtoken'
-import { api, bearer, registrar, DIRECCION } from './helpers.js'
+import { api, bearer, cliente, registrar, DIRECCION } from './helpers.js'
 import { User } from '../src/schemas/Mongo/User.js'
 import { House } from '../src/schemas/Mongo/House.js'
 
@@ -90,7 +90,7 @@ describe('GET /sync/last-sync', () => {
     })
 
     it('devuelve la fecha de la ultima sincronizacion de la casa', async () => {
-        await api().post('/sync/Ahorros').set(bearer(token)).send({ ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z')] })
+        await cliente(token).post('/sync/Ahorros', { ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z')] })
 
         const res = await api().get('/sync/last-sync').set(bearer(token))
         expect(res.status).toBe(200)
@@ -100,7 +100,7 @@ describe('GET /sync/last-sync', () => {
 
 describe('POST /sync/Ahorros', () => {
     it('por defecto sincroniza los ahorros de la casa', async () => {
-        const res = await api().post('/sync/Ahorros').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Ahorros', {
             ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z'), ahorro('2', '2025-08-18T21:30:52.463Z')],
         })
 
@@ -111,7 +111,7 @@ describe('POST /sync/Ahorros', () => {
     })
 
     it('con type "personal" sincroniza los ahorros del usuario', async () => {
-        const res = await api().post('/sync/Ahorros').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Ahorros', {
             type: 'personal',
             ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z')],
         })
@@ -122,19 +122,19 @@ describe('POST /sync/Ahorros', () => {
     })
 
     it('un item con timestamp mas reciente sobrescribe al guardado; uno mas viejo se ignora', async () => {
-        await api().post('/sync/Ahorros').set(bearer(token)).send({ ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z', 100)] })
+        await cliente(token).post('/sync/Ahorros', { ahorros: [ahorro('1', '2025-08-18T14:30:00.000Z', 100)] })
 
-        const masViejo = await api().post('/sync/Ahorros').set(bearer(token)).send({ ahorros: [ahorro('1', '2025-08-01T00:00:00.000Z', 200)] })
+        const masViejo = await cliente(token).post('/sync/Ahorros', { ahorros: [ahorro('1', '2025-08-01T00:00:00.000Z', 200)] })
         expect(masViejo.body.syncedCount).toBe(0)
         expect((await casa()).ahorros[0]!.monto).toBe(100)
 
-        const masNuevo = await api().post('/sync/Ahorros').set(bearer(token)).send({ ahorros: [ahorro('1', '2025-09-01T00:00:00.000Z', 300)] })
+        const masNuevo = await cliente(token).post('/sync/Ahorros', { ahorros: [ahorro('1', '2025-09-01T00:00:00.000Z', 300)] })
         expect(masNuevo.body.syncedCount).toBe(1)
         expect((await casa()).ahorros[0]!.monto).toBe(300)
     })
 
     it('guarda el lastSyncedTimestamp del cliente en el usuario', async () => {
-        const res = await api().post('/sync/Ahorros').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Ahorros', {
             ahorros: [],
             lastSyncedTimestamp: '2025-08-18T14:30:00.000Z',
         })
@@ -144,14 +144,14 @@ describe('POST /sync/Ahorros', () => {
     })
 
     it('responde 400 si falta ahorros', async () => {
-        const res = await api().post('/sync/Ahorros').set(bearer(token)).send({})
+        const res = await cliente(token).post('/sync/Ahorros', {})
         expect(res.status).toBe(400)
     })
 })
 
 describe('POST /sync/Facturas', () => {
     it('guarda los tipos de factura y devuelve el mapeo [tipo, _id]', async () => {
-        const res = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura('Gas'), factura('Agua')] })
+        const res = await cliente(token).post('/sync/Facturas', { tipoFactura: [factura('Gas'), factura('Agua')] })
 
         expect(res.status).toBe(200)
         expect(res.body.syncedCount).toBe(2)
@@ -160,36 +160,36 @@ describe('POST /sync/Facturas', () => {
     })
 
     it('no duplica una factura con el mismo tipo', async () => {
-        const primera = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura('Gas')] })
+        const primera = await cliente(token).post('/sync/Facturas', { tipoFactura: [factura('Gas')] })
         const gas = primera.body.ids[0][1]
         // Desde la fase 3.5 la factura existente se reenvia con su _id (sin _id seria un 409)
-        await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [{ ...factura('Gas'), _id: gas }, factura('Luz')] })
+        await cliente(token).post('/sync/Facturas', { tipoFactura: [{ ...factura('Gas'), _id: gas }, factura('Luz')] })
 
         expect((await casa()).tipoFactura.map(f => f.tipo)).toEqual(['Gas', 'Luz'])
     })
 
     it('responde 400 si falta tipoFactura', async () => {
-        const res = await api().post('/sync/Facturas').set(bearer(token)).send({})
+        const res = await cliente(token).post('/sync/Facturas', {})
         expect(res.status).toBe(400)
     })
 
     // Antes de la fase 3 llegaba hasta el save() de Mongoose y respondia 500
     it('responde 400 si a una factura le falta un campo requerido', async () => {
         const { bimestral, ...sinBimestral } = factura('Gas')
-        const res = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [sinBimestral] })
+        const res = await cliente(token).post('/sync/Facturas', { tipoFactura: [sinBimestral] })
         expect(res.status).toBe(400)
     })
 })
 
 describe('POST /sync/Recibos', () => {
     const crearFactura = async (tipo = 'Gas') => {
-        const res = await api().post('/sync/Facturas').set(bearer(token)).send({ tipoFactura: [factura(tipo)] })
+        const res = await cliente(token).post('/sync/Facturas', { tipoFactura: [factura(tipo)] })
         return res.body.ids[0][1] as string
     }
 
     it('con tipo "Facturas" guarda los recibos y devuelve sus ids', async () => {
         const facturaId = await crearFactura()
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [recibo('r1', facturaId), recibo('r2', facturaId)],
         })
@@ -202,8 +202,8 @@ describe('POST /sync/Recibos', () => {
     })
 
     it('con tipo "Arriendo" guarda los recibos sin necesitar un tipoFactura (fase 0)', async () => {
-        const arriendoRes = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo() })
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const arriendoRes = await cliente(token).post('/sync/Arriendo', { arriendo: arriendo() })
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Arriendo',
             recibos: [recibo('a1', arriendoRes.body.id)],
         })
@@ -215,18 +215,18 @@ describe('POST /sync/Recibos', () => {
     })
 
     it('responde 400 si tipo no es "Facturas" ni "Arriendo"', async () => {
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({ tipo: 'Otro', recibos: [] })
+        const res = await cliente(token).post('/sync/Recibos', { tipo: 'Otro', recibos: [] })
         expect(res.status).toBe(400)
     })
 
     it('responde 400 si recibos no es un array', async () => {
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({ tipo: 'Facturas', recibos: { _id: 'r1' } })
+        const res = await cliente(token).post('/sync/Recibos', { tipo: 'Facturas', recibos: { _id: 'r1' } })
         expect(res.status).toBe(400)
     })
 
     it('responde 400 si el tipoFacturaId no existe en la casa', async () => {
         await crearFactura()
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [recibo('r1', '000000000000000000000000')],
         })
@@ -236,7 +236,7 @@ describe('POST /sync/Recibos', () => {
     // Regla (2026-12-06): el comprobante solo es obligatorio si el recibo esta Pagado.
     it.each(['Pendiente', 'Por llegar', 'Por Llegar'])('acepta un recibo "%s" sin comprobante', async (estado) => {
         const facturaId = await crearFactura()
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [{ ...recibo('r1', facturaId, ''), estado }],
         })
@@ -245,11 +245,11 @@ describe('POST /sync/Recibos', () => {
 
     it('un recibo pendiente que se paga se actualiza con su comprobante', async () => {
         const facturaId = await crearFactura()
-        await api().post('/sync/Recibos').set(bearer(token)).send({
+        await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pendiente', timestamp: '2025-08-01T00:00:00.000Z' }],
         })
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [{ ...recibo('r1', facturaId, 'id-de-cdn'), estado: 'Pagado', timestamp: '2025-08-15T00:00:00.000Z' }],
         })
@@ -261,7 +261,7 @@ describe('POST /sync/Recibos', () => {
 
     it('no guarda un recibo Pagado sin comprobante', async () => {
         const facturaId = await crearFactura()
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pagado' }],
         })
@@ -272,7 +272,7 @@ describe('POST /sync/Recibos', () => {
     // Antes de la fase 3 llegaba hasta el save() de Mongoose y respondia 500
     it('responde 400 si un recibo Pagado no trae comprobante', async () => {
         const facturaId = await crearFactura()
-        const res = await api().post('/sync/Recibos').set(bearer(token)).send({
+        const res = await cliente(token).post('/sync/Recibos', {
             tipo: 'Facturas',
             recibos: [{ ...recibo('r1', facturaId, ''), estado: 'Pagado' }],
         })
@@ -282,7 +282,7 @@ describe('POST /sync/Recibos', () => {
 
 describe('POST /sync/Arriendo', () => {
     it('guarda el arriendo de la casa y devuelve su id', async () => {
-        const res = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo() })
+        const res = await cliente(token).post('/sync/Arriendo', { arriendo: arriendo() })
 
         expect(res.status).toBe(200)
         const house = await casa()
@@ -291,17 +291,17 @@ describe('POST /sync/Arriendo', () => {
     })
 
     it('acepta la direccion sin importar mayusculas', async () => {
-        const res = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo(DIRECCION.toUpperCase()) })
+        const res = await cliente(token).post('/sync/Arriendo', { arriendo: arriendo(DIRECCION.toUpperCase()) })
         expect(res.status).toBe(200)
     })
 
     it('responde 409 si la direccion no coincide con la de la casa', async () => {
-        const res = await api().post('/sync/Arriendo').set(bearer(token)).send({ arriendo: arriendo('otra direccion') })
+        const res = await cliente(token).post('/sync/Arriendo', { arriendo: arriendo('otra direccion') })
         expect(res.status).toBe(409)
     })
 
     it('responde 400 si falta arriendo', async () => {
-        const res = await api().post('/sync/Arriendo').set(bearer(token)).send({})
+        const res = await cliente(token).post('/sync/Arriendo', {})
         expect(res.status).toBe(400)
     })
 })

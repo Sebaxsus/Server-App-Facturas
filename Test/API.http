@@ -3,8 +3,14 @@
 # (2026-12-06) Antes habia tokens JWT reales pegados en cada request.
 @baseUrl = http://localhost:3000
 @token = {{login.response.body.$.token}}
+# (2026-12-06, fase 3.5) Cada POST de /sync tiene que mandar la fecha de la casa de su ultima
+# sincronizacion, si no responde 409 CLIENTE_DESACTUALIZADO. Ejecuta "lastSync" (abajo) antes de
+# cada POST para tomar la fecha actual. En una casa nueva la fecha es null: en el primer POST
+# borra la linea "lastSyncedTimestamp" del body (un "null" entre comillas no es una fecha valida).
+@lastSync = {{lastSync.response.body.$.lastSyncedTimestamp}}
 
 ### Ultima fecha de sincronizacion de la casa
+# @name lastSync
 GET {{baseUrl}}/sync/last-sync
 Authorization: Bearer {{token}}
 
@@ -36,6 +42,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "ahorros": [
             {
                 "_id": "1",
@@ -85,7 +92,7 @@ Content-Type: application/json
                 "syncStatus": "pending"
             }
         ],
-    "lastSyncedTimestamp": "2025-08-18T14:30:00.000Z"
+    "lastSyncedTimestamp": "{{lastSync}}"
 }
 
 ### Probando la ruta Facturas
@@ -95,6 +102,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipoFactura": [
         {
             "tipo": "Gas",
@@ -130,6 +138,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipoFactura": [
         {
             "tipo": "Gas",
@@ -173,6 +182,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipoFactura": [
         {
             "_id": "{{facturas.response.body.$.ids[0][1]}}",
@@ -194,6 +204,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "arriendo": {
         "fechaDePago": "2025-09-01T00:00:00",
         "direccion": "Cra73#63-28Sur",
@@ -211,6 +222,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipo": "Arriendo",
     "recibos": [
         {
@@ -232,6 +244,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
+    "lastSyncedTimestamp": "{{lastSync}}",
     "tipo": "Facturas",
     "recibos": [
         {

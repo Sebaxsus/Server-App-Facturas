@@ -198,8 +198,38 @@ responde **`400 { message, errors: string[] }`**, con un error por campo, por ej
 `"recibos[0].comprobanteId: es obligatorio si el estado es Pagado"`. Antes un campo faltante o
 con el tipo equivocado llegaba hasta el `save()` de Mongoose y la ruta respondía `500`.
 
-- En todas las rutas, `lastSyncedTimestamp` es opcional; si viene tiene que ser una fecha ISO
-  válida o `null`. **Corregido 2026-12-06**: un `null` ahora se guarda como `null` en
+**Clientes desactualizados (desde 2026-12-06, fase 3.5 opción 3)**: después de `validateDoc`,
+las rutas `POST` pasan por `requireUpToDate` (`src/middleware/upToDate.ts`). Cadena completa:
+`authToken → validateBody → validateDoc → requireUpToDate → handler`.
+
+- El `lastSyncedTimestamp` del body es la **fecha global del cliente**: "la última vez que
+  sincronicé con el servidor, por cualquier motivo" (en el cliente vive al nivel más alto de
+  `LocalFiles.json`). Es el mismo valor que el servidor guarda en `user.lastSyncedTimestamp`.
+- Si la casa ya tiene una fecha de sincronización (`house.lastSyncedTimestamp` no es `null`) y la
+  fecha del cliente **falta, es `null` o es anterior**, no se aplica el push y responde:
+
+  ```json
+  409 {
+    "message": "Hay cambios en el servidor que este cliente no tiene. Descargue los datos (GET /sync/...) y vuelva a intentar.",
+    "code": "CLIENTE_DESACTUALIZADO",
+    "lastSyncedTimestamp": "<fecha de la casa>"
+  }
+  ```
+- Si la casa nunca se sincronizó (`null`), cualquier push pasa.
+- **Hook del lado cliente**: al recibir `code: "CLIENTE_DESACTUALIZADO"`, el cliente descarga los
+  datos con las rutas `GET` (ver "Rutas de descarga"), guarda la fecha que devuelven y reintenta.
+  También puede comprobarlo antes de subir: si su fecha es anterior a la de `GET /sync/last-sync`,
+  está atrasado.
+- **Obligación del cliente**: después de **cada** sincronización exitosa tiene que reemplazar su
+  fecha global por la fecha de la casa de la respuesta (`lastSyncedTimestamp.house` en los `POST`,
+  `lastSyncedTimestamp` en los `GET`). Si no, su propio push lo deja "desactualizado" y el
+  siguiente responde `409`.
+- Aplica a las cuatro rutas `POST`; las `GET` no se bloquean (son las que usa para ponerse al día).
+  Un body inválido responde `400` antes que este chequeo.
+
+- En todas las rutas, `lastSyncedTimestamp` es opcional en la validación; si viene tiene que ser
+  una fecha ISO válida o `null` (pero ver "Clientes desactualizados": sin él, un push a una casa
+  que ya tiene datos responde `409`). **Corregido 2026-12-06**: un `null` ahora se guarda como `null` en
   `user.lastSyncedTimestamp` (antes `new Date(null)` guardaba `1970-01-01`).
 - **Regla de timestamps (decidida 2026-12-06)**: todos los `lastSyncedTimestamp` de `House` y de
   sus sub-documentos (`tipoFactura[]`, `arriendo`) los genera **siempre el servidor**; el que
@@ -339,8 +369,10 @@ puede guardarla como "hasta aquí estoy al día".
 > **Causa de fondo:** el servidor no tiene ninguna ruta para que el cliente descargue los datos de
 > la casa (el único `GET` es `/sync/last-sync`, que solo devuelve una fecha). Un cliente nuevo no
 > puede partir de lo que ya está en el servidor; solo puede subir lo suyo. **Actualizado
-> 2026-12-06**: ya existen las rutas de descarga (opción 1) y la opción 2: un cliente que no
-> conoce el `_id` de una factura ya no puede sobrescribirla (`409`). Falta la opción 3.
+> 2026-12-06**: implementadas las tres opciones. Un cliente que no conoce el `_id` de una factura
+> no puede sobrescribirla (`409 CONFLICTO_FACTURAS`), y un cliente que no descargó los últimos
+> cambios de la casa no puede subir nada (`409 CLIENTE_DESACTUALIZADO`), lo que también protege
+> el arriendo.
 >
 > **Opciones para resolverlo** (pendiente de decisión, ver `Doc/TODO.md`):
 >
@@ -358,11 +390,12 @@ puede guardarla como "hasta aquí estoy al día".
 >    `house.lastSyncedTimestamp`, responder `409` hasta que el cliente descargue los cambios.
 >    Más general, pero afecta a todas las rutas y depende de la opción 1. El `409` llevaría un
 >    código fijo (por ejemplo `"CLIENTE_DESACTUALIZADO"`) que el cliente puede usar como **hook**
->    para disparar automáticamente un pull y reintentar el push.
+>    para disparar automáticamente un pull y reintentar el push. **Implementada 2026-12-06** con el
+>    `lastSyncedTimestamp` del body (la fecha global del cliente), en las cuatro rutas `POST`. Ver
+>    "Clientes desactualizados" en "Flujo de sincronización".
 >
 > **Decidido 2026-12-06**: se implementan las tres opciones, en el orden 1 → 2 → 3. Están en el
-> plan como "Fase 3.5" en `Doc/TODO.md`, con las decisiones de diseño que faltan. Este contrato
-> no cambia hasta que se implementen.
+> plan como "Fase 3.5" en `Doc/TODO.md`. **Las tres quedaron implementadas el mismo día.**
 
 ### `POST /sync/Recibos`
 

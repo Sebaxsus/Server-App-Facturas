@@ -10,6 +10,7 @@ import { House } from "../schemas/Mongo/House.js"
 // Imports MiddleWares
 import { authToken } from "../middleware/authMiddleware.js"
 import { validateDoc } from "../middleware/documentValidation.js"
+import { requireUpToDate } from "../middleware/upToDate.js"
 import { validateBody, validateQuery, ahorrosValidator, facturasValidator, recibosValidator, arriendoValidator, ahorrosQueryValidator, recibosQueryValidator } from "../middleware/bodyValidation.js"
 import { logger } from "../utils/logger.js"
 
@@ -117,7 +118,7 @@ const syncCollection = (dbCollection: any[], incomingData: any[] | undefined, sy
 }
 
 // Ruta de Sync para Ahorros
-syncRouter.post("/Ahorros", authToken, validateBody(ahorrosValidator), validateDoc, async (req: SyncRequest<{ ahorros: MovimientoAhorro[], type?: 'personal' | 'casa' }>, res: Response) => {
+syncRouter.post("/Ahorros", authToken, validateBody(ahorrosValidator), validateDoc, requireUpToDate, async (req: SyncRequest<{ ahorros: MovimientoAhorro[], type?: 'personal' | 'casa' }>, res: Response) => {
     // console.log("Entro a Ahorros: ")
     try {
         const { ahorros, lastSyncedTimestamp } = req.body
@@ -243,7 +244,7 @@ const detectarConflictosFacturas = (dbFacturas: any[], entrantes: Partial<TipoFa
     return conflictos
 }
 
-syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validateDoc, async (req: SyncRequest<{ tipoFactura: TipoFactura[] }>, res: Response) => {
+syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validateDoc, requireUpToDate, async (req: SyncRequest<{ tipoFactura: TipoFactura[] }>, res: Response) => {
     logger.debug("sync/Facturas", "Entro a Facturas(Tipo):")
     try {
         const { tipoFactura, lastSyncedTimestamp } = req.body
@@ -341,7 +342,7 @@ syncRouter.post('/Facturas', authToken, validateBody(facturasValidator), validat
 })
 
 // Ruta para guardar los Recibos (reciboFactura y reciboArriendo)
-syncRouter.post('/Recibos', authToken, validateBody(recibosValidator), validateDoc, async (req: SyncRequest<{ recibos: Recibo[], tipo: "Arriendo" | "Facturas" }>, res: Response) => {
+syncRouter.post('/Recibos', authToken, validateBody(recibosValidator), validateDoc, requireUpToDate, async (req: SyncRequest<{ recibos: Recibo[], tipo: "Arriendo" | "Facturas" }>, res: Response) => {
     logger.debug("sync/Recibos", `Entro a recibos, Tipo: ${req.body.tipo}`)
     try {
         const { recibos, tipo, lastSyncedTimestamp } = req.body
@@ -456,7 +457,7 @@ syncRouter.post('/Recibos', authToken, validateBody(recibosValidator), validateD
 })
 
 // Ruta para guardar o Actualizar la informacion de el Arriendo (fechaDePago, direccion, arrendatario)
-syncRouter.post('/Arriendo', authToken, validateBody(arriendoValidator), validateDoc, async (req: SyncRequest<{ arriendo: Arriendo }>, res: Response) => {
+syncRouter.post('/Arriendo', authToken, validateBody(arriendoValidator), validateDoc, requireUpToDate, async (req: SyncRequest<{ arriendo: Arriendo }>, res: Response) => {
     try {
         const { arriendo, lastSyncedTimestamp } = req.body
         const userId = req.user?.userId

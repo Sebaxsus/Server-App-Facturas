@@ -1,6 +1,6 @@
 // Rutas de descarga (PULL) — fase 3.5, opcion 1 (2026-12-06)
 import { beforeEach, describe, expect, it } from 'vitest'
-import { api, bearer, registrar, DIRECCION } from './helpers.js'
+import { api, bearer, cliente, registrar, DIRECCION } from './helpers.js'
 import { House } from '../src/schemas/Mongo/House.js'
 
 const ahorro = (_id: string) => ({
@@ -43,8 +43,8 @@ beforeEach(async () => {
     ({ token } = await registrar())
 })
 
-const get = (ruta: string, t = token) => api().get(ruta).set(bearer(t))
-const post = (ruta: string, body: object, t = token) => api().post(ruta).set(bearer(t)).send(body)
+const get = (ruta: string, t = token) => cliente(t).get(ruta)
+const post = (ruta: string, body: object, t = token) => cliente(t).post(ruta, body)
 
 describe('autenticacion de las rutas GET', () => {
     it.each(['/sync/Ahorros', '/sync/Facturas', '/sync/Recibos?tipo=Facturas', '/sync/Arriendo'])('%s exige token', async (ruta) => {
