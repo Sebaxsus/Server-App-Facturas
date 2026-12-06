@@ -10,6 +10,9 @@ import { MongoMemoryServer } from 'mongodb-memory-server'
 import { resetRateLimits } from '../src/middleware/rateLimit.js'
 
 process.env.JWT_SECRET = 'jwt-secret-de-prueba'
+// (2026-12-06) Puerto propio para el servicio interno de archivos en tests/cdn.test.ts, para no
+// chocar con un servidor de desarrollo que este usando el 4100
+process.env.FILE_SERVER_PORT = '4199'
 
 let mongod: MongoMemoryServer
 

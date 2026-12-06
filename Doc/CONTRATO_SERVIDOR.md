@@ -45,6 +45,21 @@ documento y luego evaluar si el cambio rompe algo del lado del cliente.
   `origin` (same-origin/llamadas locales tipo curl o el propio cliente Electron vía `axios`
   desde el proceso principal, que no manda `origin`).
 
+### `GET /ping` — check de conexión (actualizado 2026-12-06, fase 6)
+
+`src/routes/ping.ts`. Sin token, sin límite de intentos, sin consultas a la base: pensado para
+que el cliente lo llame por polling.
+
+```json
+200 { "message": "Pong!, Servidor Online", "health": "up", "db": "up" | "down" }
+```
+
+- `message` y `health` son los mismos de antes (`pingServer()` del cliente los muestra).
+- **`db` es nuevo**: `"down"` si el servidor está en línea pero sin conexión a MongoDB. En ese
+  caso las rutas de `/auth` y `/sync` van a fallar, así que el cliente no debería intentar
+  sincronizar. Responde `200` igual: el servidor está en línea.
+- Responde con `Cache-Control: no-store` para que ningún intermediario guarde la respuesta.
+
 ### Descubrimiento en la red local (mDNS / Bonjour) — nuevo 2026-12-06, fase 5
 
 `src/network/mdns.ts` (librería `bonjour-service`). Cuando `listen()` ya está escuchando, el

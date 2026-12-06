@@ -9,6 +9,7 @@ import { json, type Request, type Response } from "express"
 import syncRouter from "./routes/sync.js"
 import authRouter from './routes/auth.js'
 import filesRouter from './routes/files.js'
+import pingRouter from './routes/ping.js'
 // Middleware
 import { corsMiddleware } from './middleware/cors.js'
 
@@ -34,12 +35,14 @@ app.use('/sync', syncRouter)
 app.use('/cdn', filesRouter)
 
 // Ruta verificacion servidor Online
-app.get("/ping", (_req: Request, res: Response) => {
-    res.status(200).json({
-        message: 'Pong!, Servidor Online',
-        health: 'up',
-    })
-})
+// app.get("/ping", (_req: Request, res: Response) => {
+//     res.status(200).json({
+//         message: 'Pong!, Servidor Online',
+//         health: 'up',
+//     })
+// })
+// (2026-12-06) Fase 6: /ping se movio a src/routes/ping.ts (check de conexion por polling del cliente)
+app.use(pingRouter)
 
 app.use((_req, res) => {
     res.status(404).json({message: 'Revise la ruta usada, Route Not Found 404!'})

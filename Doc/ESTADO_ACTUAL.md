@@ -84,6 +84,15 @@
 > (`src/network/mdns.ts`, librería `bonjour-service`): servicio `_app-facturas._tcp.local` y
 > host `app-facturas.local`. Configurable con `MDNS_ENABLED` y `MDNS_NAME`. Probado en la red
 > real: un cliente con bonjour lo encuentra y Windows resuelve `http://app-facturas.local:3000`.
+>
+> **Actualizado 2026-12-06 (11)**: fase 6 y `npm audit`.
+> - `/ping` se sirve desde `src/routes/ping.ts` (antes era código muerto y la ruta vivía inline
+>   en `app.ts`). Misma respuesta que antes más `db: "up" | "down"`, y `Cache-Control: no-store`.
+> - `src/models/` (carpetas vacías) se deja como está, por decisión del autor.
+> - `npm audit fix` y actualización de `mongoose` 8.18.0 → 8.24.12 y `multer` 2.0.2 → 2.5.0
+>   (misma versión mayor; siguen fijadas a una versión exacta). `npm audit`: 0 vulnerabilidades.
+>   Con el cambio de `mongoose` hubo que tipar `IFile` como `Document<string>`.
+> - Nuevos tests de `/cdn` (`tests/cdn.test.ts`).
 
 ## 1. Arquitectura
 
@@ -99,7 +108,7 @@ Importa la configuración de `src/config/env.ts` (**desde 2026-12-06**; antes ll
 el bloque viejo quedó comentado como historial). Usa `PORT`, `MONGO_URI` y `MONGO_DB_NAME` (y desde
 la fase 5, `MDNS_ENABLED`/`MDNS_NAME`: al terminar `listen()` llama a `startMdns()` y al apagar a
 `stopMdns()`), arma la app Express (`json()`, `corsMiddleware()`), conecta a Mongo, monta los
-routers `/auth` y `/sync`, expone `GET /ping` inline, y responde `404` genérico para cualquier
+routers `/auth` y `/sync`, expone `GET /ping` (desde 2026-12-06 en `src/routes/ping.ts`; antes inline), y responde `404` genérico para cualquier
 otra ruta.
 
 ### Estructura de `src/`
@@ -122,7 +131,7 @@ src/
 │   └── documentValidation.ts # validateDoc: resuelve houseId, valida existencia en BD
 ├── routes/
 │   ├── auth.ts              # POST /register, POST /login (montado bajo /auth)
-│   ├── ping.ts               # GET /ping — NO montado en server.ts (código muerto)
+│   ├── ping.ts               # GET /ping — montado en app.ts desde 2026-12-06 (antes código muerto)
 │   └── sync.ts               # GET /last-sync, POST /Ahorros, /Facturas, /Recibos, /Arriendo
 ├── schemas/Mongo/
 │   ├── House.ts
@@ -162,8 +171,8 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 | `/sync/Arriendo` | POST | `authToken`, `validateBody`, `validateDoc`, `requireUpToDate` | Funcional |
 | `/cdn` | POST | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, reverse proxy hacia `src/fileServer/` |
 | `/cdn/:id` | GET | `authToken`, `validateDoc` | Funcional — **nuevo 2026-09-25**, valida propiedad por `houseId` |
-| `/ping` (inline en `server.ts`) | GET | ninguno | Funcional |
-| `/ping` (`src/routes/ping.ts`) | GET | ninguno | **No montado** — código muerto, nunca se importa en `server.ts` |
+| ~~`/ping` (inline en `server.ts`)~~ | GET | ninguno | Reemplazado el 2026-12-06 por `src/routes/ping.ts` (quedó comentado en `app.ts`) |
+| `/ping` (`src/routes/ping.ts`) | GET | ninguno | Funcional — **montado desde 2026-12-06**; check de conexión por polling del cliente, informa `db: "up" \| "down"` |
 | `/search` | — | — | Nunca implementado, solo un comentario `// app.use('/search')` en `server.ts` |
 | cualquier otra ruta | * | catch-all | `404 { message: 'Revise la ruta usada, Route Not Found 404!' }` |
 
@@ -210,7 +219,8 @@ ruta. `/auth/*` y `/ping` no pasan por ningún middleware de autenticación.
 - ~~Soporte mDNS/Bonjour para exponer el servidor por nombre de host en la red local
   (`getLocalIPAddress()` existe pero no está conectado a nada).~~ — **resuelto 2026-12-06**
   (`src/network/mdns.ts`). Falta el lado del cliente.
-- ~~Testing automatizado~~ — **resuelto 2026-12-06** (Vitest). Falta cubrir `/cdn`.
+- ~~Testing automatizado~~ — **resuelto 2026-12-06** (Vitest). ~~Falta cubrir `/cdn`.~~ También
+  cubierto el 2026-12-06 (`tests/cdn.test.ts`).
 - ~~Endpoint `update` en Auth para cambiar password/dirección/usuario.~~ — **resuelto
   2026-12-06** (`PATCH /auth/me`).
 - ~~Campo `REFERENCIA` / "cuenta contrato" en `Factura` (no existe en el schema del servidor).~~
@@ -263,8 +273,9 @@ del 2026-09-04". Resumen por archivo:
 
 - **`src/server.ts`**: ~~`MONGO_URI` leída de env pero nunca usada (conexión hardcodeada)~~
   (resuelto 2026-12-06); ruta
-  `/search` comentada, nunca implementada; existe un `pingRouter` en `src/routes/ping.ts` que
-  nunca se monta (duplicado con distinta forma de respuesta respecto al `/ping` inline).
+  `/search` comentada, nunca implementada; ~~existe un `pingRouter` en `src/routes/ping.ts` que
+  nunca se monta (duplicado con distinta forma de respuesta respecto al `/ping` inline).~~
+  (resuelto 2026-12-06: `pingRouter` se monta y reemplaza al `/ping` inline)
 - **`src/middleware/authMiddleware.ts`**: el log que imprime el JWT crudo recibido — **nota
   2026-09-25**: migrado a `logger.debug()`, ya no aparece en consola en arranque normal, pero
   sigue en texto plano en `logs/app.log` — **resuelto 2026-12-06**: se eliminaron los logs del

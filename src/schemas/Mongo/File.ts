@@ -5,7 +5,10 @@ import mongoose, { Document, Schema } from "mongoose";
 // compartido entre el disco (nombre de archivo) y Mongo (metadata).
 // Generico: no esta atado a "recibo" especificamente, se puede reusar para foto de
 // perfil u otros archivos a futuro.
-export interface IFile extends Document {
+// export interface IFile extends Document {
+// (2026-12-06) mongoose 8.24 tipa Document con _id ObjectId por defecto: como aqui _id es un
+// String (el id del servicio interno), hay que pasarlo como parametro generico.
+export interface IFile extends Document<string> {
     _id: string,
     houseId: mongoose.Types.ObjectId,
     ownerUserId: mongoose.Types.ObjectId,

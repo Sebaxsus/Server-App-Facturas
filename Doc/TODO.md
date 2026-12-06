@@ -50,8 +50,9 @@
       hardcodeada a `mongodb://localhost/appCuentas`.
       (Resuelto 2026-12-06: se usa `MONGO_URI` con `dbName: MONGO_DB_NAME`, default
       `appCuentas`.)
-- [ ] `server.ts`: eliminar o montar `src/routes/ping.ts` (`pingRouter`) — hoy es código muerto,
+- [x] `server.ts`: eliminar o montar `src/routes/ping.ts` (`pingRouter`) — hoy es código muerto,
       nunca se importa; `server.ts` usa su propia ruta `/ping` inline con otra forma de respuesta.
+      (Resuelto 2026-12-06: se monta; ver Fase 6 de la revisión del 2026-12-06.)
 - [x] `authMiddleware.ts`: quitar el `console.log` que imprime el JWT crudo recibido (reactivado
       en el working tree actual) — riesgo de exponer credenciales en logs.
       (Nota 2026-09-25: migrado a `logger.debug()` — ya no aparece en consola en arranque normal,
@@ -263,6 +264,8 @@
       conocidos están escritos como `it.fails`: cuando se corrijan, Vitest avisa y hay que
       cambiarlos a `it`. `/cdn` todavía no tiene tests porque necesita levantar el servicio
       interno de archivos.)
+      (2026-12-06, más tarde: `/cdn` ya tiene tests, `tests/cdn.test.ts`, con el servicio
+      interno en el puerto 4199.)
 
 **Hallazgos de la fase 2** (encontrados al escribir los tests):
 
@@ -447,13 +450,27 @@
   - [ ] Al terminar la búsqueda, llamar a `destroy()` y no cerrar el proceso en el mismo tick:
         en la prueba del 2026-12-06, `destroy()` seguido de `process.exit()` provocó un
         `Assertion failed` de libuv en Windows.
-- [ ] `npm audit` (2026-12-06) reporta vulnerabilidades altas y críticas en dependencias que ya
+- [x] `npm audit` (2026-12-06) reporta vulnerabilidades altas y críticas en dependencias que ya
       estaban antes de la fase 5 (`mongoose`, `multer`, `body-parser`, `path-to-regexp`,
       `proxy-addr`, `jws`, `http-proxy-middleware`, `picomatch`). Probar `npm audit fix` (sin
       `--force`) y ejecutar los tests; `mongoose` y `multer` piden `--force` (cambio de versión
       mayor), revisarlos aparte.
+      (Resuelto 2026-12-06: `npm audit fix` + `mongoose` 8.24.12 y `multer` 2.5.0 instalados con
+      `--save-exact`. Corrección: no eran cambios de versión mayor; `audit fix` pedía `--force`
+      solo porque `package.json` los fija a una versión exacta. `npm audit`: 0 vulnerabilidades.)
 
 ### Fase 6 — Limpieza
 
-- [ ] Montar o eliminar `src/routes/ping.ts`.
-- [ ] Carpetas vacías en `src/models/` (`Mongo`, `Redis`, `Sql`).
+- [x] Montar o eliminar `src/routes/ping.ts`.
+      (Resuelto 2026-12-06: se monta, porque el cliente lo usa para un check de conexión por
+      polling. Conserva `{ message, health }` y agrega `db`; ver `CONTRATO_SERVIDOR.md`.)
+- [x] Carpetas vacías en `src/models/` (`Mongo`, `Redis`, `Sql`).
+      (2026-12-06: no se tocan, por decisión del autor.)
+- [ ] Coordinar con el cliente (`Mi_Primer_Electron`), en otra sesión:
+  - [ ] Bug en `pingServer()` (`Modules/sincronizacionIncremental.js`, ~línea 159): el `catch`
+        usa `res.status`, pero `res` no existe en ese bloque, así que cuando el servidor no
+        responde lanza un `ReferenceError` en vez de devolver `success: false`. Tampoco hay que
+        asumir que `error.errors` existe.
+  - [ ] Usar `db` de `/ping`: no intentar sincronizar si es `"down"`.
+  - [ ] El tipo `PingResponse` de `Types/types.js` declara `success` como `number`, pero es
+        `boolean`.
